@@ -1,0 +1,93 @@
+/*
+ * השפה העיצובית של הכותל: אבן וקובייה.
+ *
+ * הרקע והמשטחים בגוני אבן ירושלמית, והדגשים בצבעי הקוביות של Flow.
+ * כל צבע במערכת מוגדר כאן פעם אחת. רכיבים משתמשים רק במשתנים האלה,
+ * ולכן מצב כהה ושינוי מיתוג נעשים במקום אחד.
+ */
+:root {
+  /* אבן: רקעים, משטחים וקווים */
+  --ground: #efede7;
+  --surface: #faf9f6;
+  --surface-2: #f3f1eb;
+  --line: #d9d5ca;
+  --line-strong: #bdb7a8;
+
+  /* טקסט */
+  --ink: #1f2326;
+  --ink-soft: #5b6066;
+
+  /* צבע הפעולה הראשי */
+  --primary: #1f6f78;
+  --primary-strong: #164f56;
+  --primary-soft: #d8ebeb;
+  --on-primary: #ffffff;
+
+  /* קוביות: דגשים, ניקוד וסטטוסים */
+  --gold: #b97a10;
+  --gold-fill: #e9b949;
+  --gold-soft: #f8ecd0;
+  --coral: #c0453a;
+  --coral-soft: #f8dcd8;
+  --sky: #2b78b3;
+  --sky-soft: #d9e9f5;
+  --leaf: #2f7a4a;
+  --leaf-soft: #d8eede;
+  --violet: #6a4fb8;
+  --violet-soft: #e5dff5;
+
+  --focus: #1f6f78;
+
+  /* אבני הכותל באנימציה ובסולם הדרגות */
+  --wall-h: 40;
+  --wall-s: 24%;
+  --wall-l: 76%;
+  --wall-night: #1c262b;
+
+  --shadow-card: 0 1px 2px rgb(35 34 30 / 0.06), 0 6px 18px rgb(35 34 30 / 0.06);
+  --edge-light: rgb(255 255 255 / 0.7);
+  --edge-dark: rgb(35 34 30 / 0.08);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+
+    --ground: #14181a;
+    --surface: #1c2225;
+    --surface-2: #232a2e;
+    --line: #313a3f;
+    --line-strong: #465157;
+
+    --ink: #e9e6de;
+    --ink-soft: #9fa7ac;
+
+    --primary: #58b3bd;
+    --primary-strong: #7fcad2;
+    --primary-soft: #1d3438;
+    --on-primary: #0d1c1f;
+
+    --gold: #e9b949;
+    --gold-fill: #e9b949;
+    --gold-soft: #3a2f17;
+    --coral: #ef8a7e;
+    --coral-soft: #3d211e;
+    --sky: #7ab8e6;
+    --sky-soft: #1b2e3d;
+    --leaf: #7ccb94;
+    --leaf-soft: #1c3324;
+    --violet: #ab97ea;
+    --violet-soft: #2a2440;
+
+    --focus: #7fcad2;
+
+    --wall-h: 38;
+    --wall-s: 13%;
+    --wall-l: 36%;
+    --wall-night: #0b0f12;
+
+    --shadow-card: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 22px rgb(0 0 0 / 0.28);
+    --edge-light: rgb(255 255 255 / 0.06);
+    --edge-dark: rgb(0 0 0 / 0.3);
+  }
+}

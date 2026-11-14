@@ -1,0 +1,33 @@
+{
+  "name": "kotel",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "הכותל - קהילת המשתמשים של Flow",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "concurrently -n server,web -c cyan,magenta \"npm run dev -w @kotel/server\" \"npm run dev -w @kotel/web\"",
+    "build": "npm run build -w @kotel/web && npm run build -w @kotel/server",
+    "start": "npm run start -w @kotel/server",
+    "test": "npm run test -w @kotel/shared && npm run test -w @kotel/server",
+    "typecheck": "npm run typecheck -w @kotel/shared && npm run typecheck -w @kotel/server && npm run typecheck -w @kotel/web",
+    "lint": "eslint .",
+    "db:generate": "npm run db:generate -w @kotel/server",
+    "db:migrate": "npm run db:migrate -w @kotel/server"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "concurrently": "10.0.7",
+    "eslint": "10.14.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "globals": "17.14.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.72.2"
+  }
+}

@@ -1,0 +1,62 @@
+{
+  "realm": "org",
+  "enabled": true,
+  "sslRequired": "none",
+  "groups": [{ "name": "flow-admins" }, { "name": "everyone" }],
+  "users": [
+    {
+      "username": "dana",
+      "enabled": true,
+      "firstName": "דנה",
+      "lastName": "לוי",
+      "email": "dana@example.test",
+      "emailVerified": true,
+      "credentials": [{ "type": "password", "value": "dana", "temporary": false }],
+      "groups": ["/everyone"]
+    },
+    {
+      "username": "noa",
+      "enabled": true,
+      "firstName": "נועה",
+      "lastName": "ברק",
+      "email": "noa@example.test",
+      "emailVerified": true,
+      "credentials": [{ "type": "password", "value": "noa", "temporary": false }],
+      "groups": ["/everyone", "/flow-admins"]
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "kotel",
+      "name": "הכותל",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "dev-only-client-secret",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["http://localhost:3000/api/auth/callback"],
+      "webOrigins": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:3000/login"
+      },
+      "protocolMappers": [
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "claim.name": "groups",
+            "full.path": "true",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ]
+}

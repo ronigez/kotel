@@ -1,0 +1,63 @@
+# סביבת בדיקה מלאה ברשת האזרחית: האפליקציה, PostgreSQL ו-Keycloak.
+# מדמה את הרשת הסגורה כדי לבדוק את ה-Image מול OIDC אמיתי לפני ההעברה.
+# הסיסמאות כאן הן לבדיקה בלבד ואסור להשתמש בהן בשום סביבה אחרת.
+#
+#   docker compose -f docker/compose.dev.yaml up --build
+#
+# כניסה: http://localhost:3000
+# משתמשים: dana / dana (רגילה), noa / noa (מנהלת Flow)
+services:
+  db:
+    image: postgres:17.2-alpine
+    environment:
+      POSTGRES_DB: kotel
+      POSTGRES_USER: kotel
+      POSTGRES_PASSWORD: dev-only-password
+    volumes:
+      - kotel-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U kotel -d kotel']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0.7
+    command: ['start-dev', '--import-realm', '--http-port=8080', '--hostname=http://host.docker.internal:8080']
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+    volumes:
+      - ./keycloak/org-realm.json:/opt/keycloak/data/import/org-realm.json:ro
+    ports:
+      - '8080:8080'
+
+  app:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+      keycloak:
+        condition: service_started
+    environment:
+      # NODE_ENV נשאר development כי הסביבה הזו עובדת ב-http. ב-production נדרש https.
+      NODE_ENV: development
+      PUBLIC_URL: http://localhost:3000
+      DATABASE_URL: postgres://kotel:dev-only-password@db:5432/kotel
+      AUTH_MODE: oidc
+      # הדפדפן והאפליקציה חייבים לראות את Keycloak באותה כתובת בדיוק, כי היא חלק מהטוקן.
+      # host.docker.internal מוכר גם לדפדפן (Docker Desktop מוסיף אותו) וגם לקונטיינר.
+      OIDC_ISSUER_URL: http://host.docker.internal:8080/realms/org
+      OIDC_CLIENT_ID: kotel
+      OIDC_CLIENT_SECRET: dev-only-client-secret
+      OIDC_ALLOW_INSECURE_HTTP: 'true'
+      ADMIN_GROUPS: flow-admins
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+    ports:
+      - '3000:3000'
+
+volumes:
+  kotel-db:

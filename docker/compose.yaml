@@ -1,0 +1,25 @@
+# הרצת הכותל ברשת הסגורה עם Docker Compose.
+#
+# כאן רץ רק ה-Image של האפליקציה. PostgreSQL ו-Keycloak הם של הארגון,
+# והחיבור אליהם מוגדר בקובץ ‎.env‎ (ראו ‎.env.example‎ ו-CLOSED_NETWORK_SETUP.md).
+#
+#   docker compose -f docker/compose.yaml --env-file .env up -d
+services:
+  app:
+    image: kotel-app:${KOTEL_VERSION:-0.2.0}
+    restart: unless-stopped
+    env_file:
+      - ../.env
+    ports:
+      - '${KOTEL_PORT:-3000}:3000'
+    # ה-Image לא כותב לדיסק. כל הנתונים נשמרים ב-PostgreSQL.
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    # תעודת ה-CA הארגונית, אם נדרשת לחיבור ל-Keycloak או ל-PostgreSQL:
+    # volumes:
+    #   - /etc/kotel/org-ca.pem:/etc/kotel/org-ca.pem:ro

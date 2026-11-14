@@ -1,0 +1,196 @@
+import { z } from 'zod';
+import type { AvatarKey } from './avatars.ts';
+
+/* ------------------------------ פניות ------------------------------ */
+
+export const INQUIRY_TYPES = ['question', 'suggestion', 'bug'] as const;
+export type InquiryType = (typeof INQUIRY_TYPES)[number];
+
+export const INQUIRY_TYPE_LABELS: Record<InquiryType, string> = {
+  question: 'שאלה על קובייה',
+  suggestion: 'הצעה לשיפור',
+  bug: 'דיווח על תקלה',
+};
+
+export const INQUIRY_VISIBILITIES = ['public', 'private'] as const;
+export type InquiryVisibility = (typeof INQUIRY_VISIBILITIES)[number];
+
+/** ברירת המחדל מהאפיון: שאלות והצעות ציבוריות, דיווחי תקלות פרטיים. */
+export const DEFAULT_VISIBILITY: Record<InquiryType, InquiryVisibility> = {
+  question: 'public',
+  suggestion: 'public',
+  bug: 'private',
+};
+
+export const INQUIRY_STATUSES = ['open', 'answered', 'closed'] as const;
+export type InquiryStatus = (typeof INQUIRY_STATUSES)[number];
+
+export const INQUIRY_STATUS_LABELS: Record<InquiryStatus, string> = {
+  open: 'פתוחה',
+  answered: 'נענתה',
+  closed: 'סגורה',
+};
+
+/** כמה תגובות בשבוע הופכות פנייה ל"דיון חם". */
+export const HOT_DISCUSSION_THRESHOLD = 5;
+export const MAX_INQUIRIES_PER_DAY = 10;
+
+const text = (label: string, min: number, max: number) =>
+  z
+    .string({ error: `צריך למלא את השדה "${label}"` })
+    .transform((value) => value.trim())
+    .pipe(
+      z
+        .string()
+        // שדה ריק מקבל הודעה פשוטה. הודעה על אורך מינימלי מוצגת רק כשכבר נכתב משהו.
+        .min(1, `צריך למלא את השדה "${label}"`)
+        .min(min, `"${label}" צריך להכיל לפחות ${min} תווים`)
+        .max(max, `"${label}" יכול להכיל עד ${max} תווים`),
+    );
+
+export const inquiryInputSchema = z.object({
+  type: z.enum(INQUIRY_TYPES, { error: 'צריך לבחור סוג פנייה' }),
+  title: text('כותרת', 4, 100),
+  body: text('פירוט', 10, 3000),
+  cubeName: z
+    .string()
+    .optional()
+    .transform((value) => (value ?? '').trim())
+    .pipe(z.string().max(80, 'שם הקובייה יכול להכיל עד 80 תווים')),
+});
+export type InquiryInput = z.infer<typeof inquiryInputSchema>;
+
+export const inquiryListQuerySchema = z.object({
+  type: z.enum(INQUIRY_TYPES).optional(),
+  status: z.enum(INQUIRY_STATUSES).optional(),
+  q: z
+    .string()
+    .max(80)
+    .optional()
+    .transform((value) => value?.trim() || undefined),
+  mine: z
+    .enum(['1', 'true'])
+    .optional()
+    .transform((value) => value !== undefined),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+});
+
+export const inquiryAdminUpdateSchema = z.object({
+  visibility: z.enum(INQUIRY_VISIBILITIES).optional(),
+  status: z.enum(INQUIRY_STATUSES).optional(),
+  bugVerified: z.boolean().optional(),
+});
+export type InquiryAdminUpdate = z.infer<typeof inquiryAdminUpdateSchema>;
+
+/** הזהות הציבורית של משתמש: כינוי, אווטאר ודרגה. לעולם לא השם האמיתי. */
+export interface PublicUserDto {
+  id: string;
+  nickname: string;
+  avatarKey: AvatarKey | null;
+  rankName: string;
+  /** חבר בצוות Flow. מוצג כתג ליד הכינוי. */
+  isTeam: boolean;
+}
+
+export interface InquirySummaryDto {
+  id: number;
+  type: InquiryType;
+  visibility: InquiryVisibility;
+  status: InquiryStatus;
+  title: string;
+  cubeName: string;
+  bugVerified: boolean;
+  commentCount: number;
+  /** תגובות בשבעת הימים האחרונים. לפיו נקבע "דיון חם". */
+  weeklyComments: number;
+  isHot: boolean;
+  isMine: boolean;
+  createdAt: string;
+  lastActivityAt: string;
+  /** פותח הפנייה. בדיווח על תקלה הוא מוסתר ממשתמשים רגילים, גם אחרי חשיפה לציבור. */
+  author: PublicUserDto | null;
+  /** השם האמיתי. קיים רק בתשובה למנהל. */
+  authorRealName?: string;
+}
+
+export interface InquiryDetailDto extends InquirySummaryDto {
+  body: string;
+  canComment: boolean;
+  canDelete: boolean;
+}
+
+/* ------------------------------ תגובות ------------------------------ */
+
+export const COMMENT_TARGETS = ['request', 'inquiry'] as const;
+export type CommentTarget = (typeof COMMENT_TARGETS)[number];
+
+export const commentInputSchema = z.object({ body: text('תגובה', 2, 2000) });
+
+export const commentTargetParamsSchema = z.object({
+  targetType: z.enum(COMMENT_TARGETS),
+  targetId: z.coerce.number().int().positive(),
+});
+
+export const REACTION_KINDS = ['like', 'helpful'] as const;
+export type ReactionKind = (typeof REACTION_KINDS)[number];
+
+/** כמה פעמים בשבוע אותו משתמש יכול לזכות את אותו כותב בנקודות על "מועילה". מונע סימונים הדדיים. */
+export const HELPFUL_AWARDS_PER_PAIR_PER_WEEK = 3;
+
+export interface CommentDto {
+  id: number;
+  body: string;
+  createdAt: string;
+  author: PublicUserDto;
+  likeCount: number;
+  helpfulCount: number;
+  likedByMe: boolean;
+  helpfulByMe: boolean;
+  isMine: boolean;
+  editedByAdmin: boolean;
+  /** תגובה שמנהל הסתיר. משתמשים רגילים רואים רק שהיא הוסתרה, בלי התוכן. */
+  isHidden: boolean;
+  canDelete: boolean;
+}
+
+export interface CommentCreatedDto {
+  comment: CommentDto;
+  pointsAwarded: number;
+}
+
+/* --------------------------- דיווח על תוכן --------------------------- */
+
+export const REPORT_TARGETS = ['request', 'inquiry', 'comment'] as const;
+export type ReportTarget = (typeof REPORT_TARGETS)[number];
+
+export const reportInputSchema = z.object({
+  targetType: z.enum(REPORT_TARGETS),
+  targetId: z.coerce.number().int().positive(),
+  reason: z
+    .string()
+    .optional()
+    .transform((value) => (value ?? '').trim())
+    .pipe(z.string().max(300, 'אפשר לכתוב עד 300 תווים')),
+});
+
+export const REPORT_STATUSES = ['open', 'dismissed', 'removed'] as const;
+export type ReportStatus = (typeof REPORT_STATUSES)[number];
+
+export const resolveReportSchema = z.object({ action: z.enum(['dismiss', 'remove']) });
+
+export interface ReportDto {
+  id: string;
+  targetType: ReportTarget;
+  targetId: number;
+  reason: string;
+  status: ReportStatus;
+  createdAt: string;
+  reporterRealName: string;
+  /** תקציר התוכן שדווח, כדי שמנהל יחליט בלי לחפש אותו. */
+  excerpt: string;
+  contentAuthorRealName: string | null;
+  /** קישור לעמוד שבו התוכן מופיע. */
+  link: string | null;
+  /** כמה משתמשים דיווחו על אותו תוכן. */
+  reportCount: number;
+}
