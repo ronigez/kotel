@@ -1,6 +1,7 @@
 import { and, asc, count, desc, eq, gte, ilike, inArray, isNotNull, isNull, notInArray, or, sql } from 'drizzle-orm';
 import {
   DEFAULT_HOME_SETTINGS,
+  BUG_STATUS_LABELS,
   HOME_SECTIONS,
   POINT_ACTIONS,
   computeRankProgress,
@@ -17,6 +18,7 @@ import type { SessionService } from '../../auth/session-service.ts';
 import type { Db } from '../../db/client.ts';
 import {
   appSettings,
+  auditLog,
   comments,
   contentReports,
   cubeRequests,
@@ -127,9 +129,13 @@ export class AdminService {
     });
   }
 
-  /** "פעילות אחרונה" לעמוד הבית: בקשות, פניות ציבוריות ועדכונים חדשים. בלי זהות של אף משתמש. */
-  async recentActivity(limit = 8): Promise<ActivityItemDto[]> {
-    const [requestRows, inquiryRows, updateRows] = await Promise.all([
+  /** "פעילות אחרונה" לעמוד הבית, עם אירועי תקלה מיומן הפעולות ובהתאם להרשאות הצופה. */
+  async recentActivity(limit = 8, viewer?: Viewer): Promise<ActivityItemDto[]> {
+    const inquiryVisibility =
+      viewer?.role === 'admin'
+        ? isNull(inquiries.deletedAt)
+        : and(isNull(inquiries.deletedAt), eq(inquiries.visibility, 'public'));
+    const [requestRows, inquiryRows, updateRows, auditRows] = await Promise.all([
       this.db
         .select({ id: cubeRequests.id, title: cubeRequests.title, at: cubeRequests.createdAt })
         .from(cubeRequests)
@@ -137,9 +143,9 @@ export class AdminService {
         .orderBy(desc(cubeRequests.createdAt))
         .limit(limit),
       this.db
-        .select({ id: inquiries.id, title: inquiries.title, at: inquiries.createdAt })
+        .select({ id: inquiries.id, title: inquiries.title, type: inquiries.type, at: inquiries.createdAt })
         .from(inquiries)
-        .where(and(isNull(inquiries.deletedAt), eq(inquiries.visibility, 'public')))
+        .where(inquiryVisibility)
         .orderBy(desc(inquiries.createdAt))
         .limit(limit),
       this.db
@@ -148,11 +154,75 @@ export class AdminService {
         .where(isNotNull(flowUpdates.publishedAt))
         .orderBy(desc(flowUpdates.publishedAt))
         .limit(limit),
+      this.db
+        .select({ id: auditLog.id, targetId: auditLog.targetId, details: auditLog.details, at: auditLog.at })
+        .from(auditLog)
+        .where(
+          and(
+            eq(auditLog.action, 'inquiry.updated'),
+            eq(auditLog.targetType, 'inquiry'),
+            or(
+              sql`${auditLog.details} ? 'visibility'`,
+              sql`${auditLog.details} ? 'bugStatus'`,
+              sql`${auditLog.details} ? 'status'`,
+              sql`${auditLog.details} ? 'bugVerified'`,
+            ),
+          ),
+        )
+        .orderBy(desc(auditLog.at), desc(auditLog.id))
+        .limit(limit * 5),
     ]);
+    const parsedAudit = auditRows.flatMap((row) => {
+      const id = Number(row.targetId);
+      return Number.isInteger(id) && id > 0 && row.details ? [{ ...row, targetId: id }] : [];
+    });
+    const bugIds = [...new Set(parsedAudit.map((row) => row.targetId))];
+    const bugRows =
+      bugIds.length > 0
+        ? await this.db
+            .select({ id: inquiries.id, title: inquiries.title })
+            .from(inquiries)
+            .where(
+              and(
+                inArray(inquiries.id, bugIds),
+                eq(inquiries.type, 'bug'),
+                isNull(inquiries.deletedAt),
+                viewer?.role === 'admin' ? undefined : eq(inquiries.visibility, 'public'),
+              ),
+            )
+        : [];
+    const bugTitles = new Map(bugRows.map((row) => [row.id, row.title]));
     const items: ActivityItemDto[] = [
       ...requestRows.map((row) => ({ kind: 'request' as const, id: row.id, title: row.title, link: `/requests/${row.id}`, at: row.at.toISOString() })),
-      ...inquiryRows.map((row) => ({ kind: 'inquiry' as const, id: row.id, title: row.title, link: `/inquiries/${row.id}`, at: row.at.toISOString() })),
+      ...inquiryRows.map((row) => ({
+        kind: row.type === 'bug' ? ('bug' as const) : ('inquiry' as const),
+        id: row.id,
+        title: row.title,
+        link: `/inquiries/${row.id}`,
+        at: row.at.toISOString(),
+        ...(row.type === 'bug' ? { label: 'תקלה חדשה' } : {}),
+      })),
       ...updateRows.map((row) => ({ kind: 'update' as const, id: row.id, title: row.title, link: '/updates', at: row.at!.toISOString() })),
+      ...parsedAudit.flatMap((row) => {
+        const title = bugTitles.get(row.targetId);
+        if (!title || !row.details) return [];
+        const details = row.details;
+        const labels: string[] = [];
+        if (details.visibility === 'public') labels.push('תקלה נחשפה לכלל המשתמשים');
+        else if (details.visibility === 'private') labels.push('התקלה הפכה לפרטית');
+        if (typeof details.bugStatus === 'string' && details.bugStatus in BUG_STATUS_LABELS) {
+          labels.push(`סטטוס התקלה: ${BUG_STATUS_LABELS[details.bugStatus as keyof typeof BUG_STATUS_LABELS]}`);
+        }
+        if (details.status !== undefined || details.bugVerified !== undefined) labels.push('התקלה עודכנה');
+        return labels.map((label, index) => ({
+          kind: 'bug' as const,
+          id: -(row.id * 10 + index + 1),
+          title,
+          link: `/inquiries/${row.targetId}`,
+          at: row.at.toISOString(),
+          label,
+        }));
+      }),
     ];
     return items.sort((a, b) => b.at.localeCompare(a.at)).slice(0, limit);
   }

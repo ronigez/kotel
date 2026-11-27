@@ -31,6 +31,23 @@ export const INQUIRY_STATUS_LABELS: Record<InquiryStatus, string> = {
   closed: 'סגורה',
 };
 
+export const BUG_STATUSES = ['new', 'in_progress', 'resolved', 'closed'] as const;
+export type BugStatus = (typeof BUG_STATUSES)[number];
+
+export const BUG_STATUS_LABELS: Record<BugStatus, string> = {
+  new: 'חדשה',
+  in_progress: 'בטיפול',
+  resolved: 'נפתרה',
+  closed: 'נסגרה',
+};
+
+export const BUG_REGISTRY_FILTERS = ['open', 'all', 'public', 'private', 'resolved'] as const;
+export type BugRegistryFilter = (typeof BUG_REGISTRY_FILTERS)[number];
+export const bugRegistryQuerySchema = z.object({
+  filter: z.enum(BUG_REGISTRY_FILTERS).default('open'),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+});
+
 /** כמה תגובות בשבוע הופכות פנייה ל"דיון חם". */
 export const HOT_DISCUSSION_THRESHOLD = 5;
 export const MAX_INQUIRIES_PER_DAY = 10;
@@ -78,6 +95,7 @@ export const inquiryListQuerySchema = z.object({
 export const inquiryAdminUpdateSchema = z.object({
   visibility: z.enum(INQUIRY_VISIBILITIES).optional(),
   status: z.enum(INQUIRY_STATUSES).optional(),
+  bugStatus: z.enum(BUG_STATUSES).optional(),
   bugVerified: z.boolean().optional(),
 });
 export type InquiryAdminUpdate = z.infer<typeof inquiryAdminUpdateSchema>;
@@ -97,6 +115,8 @@ export interface InquirySummaryDto {
   type: InquiryType;
   visibility: InquiryVisibility;
   status: InquiryStatus;
+  /** קיים רק עבור דיווחי תקלות; נפרד מסטטוס הדיון בפנייה. */
+  bugStatus?: BugStatus;
   title: string;
   cubeName: string;
   bugVerified: boolean;
@@ -111,6 +131,22 @@ export interface InquirySummaryDto {
   author: PublicUserDto | null;
   /** השם האמיתי. קיים רק בתשובה למנהל. */
   authorRealName?: string;
+}
+
+export interface BugRegistryItemDto {
+  id: number;
+  title: string;
+  excerpt: string;
+  /** השם האמיתי למנהלים בלבד; משתמשים רגילים רואים דיווחים כאנונימיים. */
+  authorName: string | null;
+  openedAt: string;
+  status: BugStatus;
+  visibility: InquiryVisibility;
+}
+
+export interface BugRegistryDto {
+  total: number;
+  items: BugRegistryItemDto[];
 }
 
 export interface InquiryDetailDto extends InquirySummaryDto {

@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
-import { DEFAULT_HOME_SETTINGS, type ActivityItemDto, type InquirySummaryDto } from '@kotel/shared';
+import { BUG_STATUS_LABELS, DEFAULT_HOME_SETTINGS, type ActivityItemDto, type BugRegistryDto, type InquirySummaryDto } from '@kotel/shared';
 import { Banner, EmptyState, Spinner } from '../../components/ui.tsx';
 import { api } from '../../lib/api.ts';
 import { formatRelative } from '../../lib/format.ts';
@@ -88,6 +88,42 @@ function TopRequests() {
   );
 }
 
+function OpenBugs() {
+  const query = useQuery({
+    queryKey: ['bugs', 'home'],
+    queryFn: () => api.get<BugRegistryDto>('/api/bugs?filter=open&limit=4'),
+  });
+  if (query.isPending) return <Spinner label="טוען תקלות פתוחות" />;
+  if (query.isError) return <Banner tone="error">{query.error.message}</Banner>;
+
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="font-display text-2xl font-extrabold tabular-nums">{query.data.total} תקלות פתוחות</p>
+      {query.data.items.length === 0 ? (
+        <EmptyState title="אין תקלות פתוחות">דיווחי תקלות פתוחים יופיעו כאן.</EmptyState>
+      ) : (
+        <ul className="flex flex-col gap-3">
+          {query.data.items.map((bug) => (
+            <li key={bug.id} className="flex flex-wrap items-center justify-between gap-2">
+              <Link to={`/inquiries/${bug.id}`} className="min-w-0 flex-1 truncate font-semibold hover:underline">
+                {bug.title}
+              </Link>
+              <span className="shrink-0 rounded-full bg-surface-2 px-2 py-0.5 text-xs font-semibold text-ink-soft">
+                {BUG_STATUS_LABELS[bug.status]}
+              </span>
+              {bug.visibility === 'public' ? (
+                <span className="shrink-0 rounded-full bg-leaf-soft px-2 py-0.5 text-xs font-semibold text-leaf">
+                  חשופה לציבור
+                </span>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function HotDiscussions() {
   const query = useQuery({ queryKey: ['inquiries', 'hot'], queryFn: () => api.get<InquirySummaryDto[]>('/api/inquiries/hot') });
   if (query.isPending) return <Spinner label="טוען דיונים" />;
@@ -109,6 +145,7 @@ function HotDiscussions() {
 const ACTIVITY_LABELS: Record<ActivityItemDto['kind'], string> = {
   request: 'בקשה חדשה לקובייה',
   inquiry: 'פנייה חדשה',
+  bug: 'עדכון תקלה',
   update: 'עדכון מצוות Flow',
   comment: 'תגובה חדשה',
 };
@@ -122,7 +159,7 @@ function RecentActivity({ items }: { items: ActivityItemDto[] }) {
           <span aria-hidden="true" className="mt-2 h-2.5 w-2.5 shrink-0 rounded-[2px] bg-line-strong" />
           <div className="min-w-0">
             <p className="text-sm text-ink-soft">
-              {ACTIVITY_LABELS[item.kind]} · <time dateTime={item.at}>{formatRelative(item.at)}</time>
+              {item.label ?? ACTIVITY_LABELS[item.kind]} · <time dateTime={item.at}>{formatRelative(item.at)}</time>
             </p>
             <Link to={item.link} className="block truncate font-semibold hover:underline">
               {item.title}
@@ -191,6 +228,10 @@ export function HomePage() {
           <LatestUpdates />
         </Section>
       ) : null}
+
+      <Section title="תקלות פתוחות" action={<MoreLink to="/bugs">למאגר התקלות</MoreLink>}>
+        <OpenBugs />
+      </Section>
 
       {show.topRequests || show.leaderboard || show.challenges ? (
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">

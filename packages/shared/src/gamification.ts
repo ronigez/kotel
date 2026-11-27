@@ -236,9 +236,10 @@ export interface StatsDto {
 
 /** פריט ב"פעילות אחרונה" בעמוד הבית. בלי זהות של אף משתמש. */
 export interface ActivityItemDto {
-  kind: 'request' | 'inquiry' | 'update' | 'comment';
+  kind: 'request' | 'inquiry' | 'bug' | 'update' | 'comment';
   id: number;
   title: string;
   link: string;
   at: string;
+  label?: string;
 }

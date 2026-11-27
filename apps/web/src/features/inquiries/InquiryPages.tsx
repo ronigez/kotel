@@ -3,6 +3,8 @@ import { useState, type FormEvent } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import {
   DEFAULT_VISIBILITY,
+  BUG_STATUSES,
+  BUG_STATUS_LABELS,
   INQUIRY_STATUSES,
   INQUIRY_STATUS_LABELS,
   INQUIRY_TYPES,
@@ -12,6 +14,7 @@ import {
   type InquiryDetailDto,
   type InquiryStatus,
   type InquiryType,
+  type BugStatus,
 } from '@kotel/shared';
 import { useToast } from '../../components/toast.tsx';
 import { Banner, EmptyState, Field, Spinner } from '../../components/ui.tsx';
@@ -141,6 +144,8 @@ function AdminControls({ inquiry }: { inquiry: InquiryDetailDto }) {
     onSuccess: () => {
       toast.success('הפנייה עודכנה');
       void queryClient.invalidateQueries({ queryKey: ['inquiries'] });
+      void queryClient.invalidateQueries({ queryKey: ['bugs'] });
+      void queryClient.invalidateQueries({ queryKey: ['home'] });
     },
     onError: (error) => toast.error(error.message),
   });
@@ -185,6 +190,21 @@ function AdminControls({ inquiry }: { inquiry: InquiryDetailDto }) {
       </div>
       {inquiry.type === 'bug' ? (
         <div className="flex flex-col gap-2">
+          <Field id="bug-status" label="סטטוס תקלה">
+            <select
+              id="bug-status"
+              className="field-input"
+              value={inquiry.bugStatus ?? 'new'}
+              disabled={update.isPending}
+              onChange={(event) => update.mutate({ bugStatus: event.target.value as BugStatus })}
+            >
+              {BUG_STATUSES.map((status) => (
+                <option key={status} value={status}>
+                  {BUG_STATUS_LABELS[status]}
+                </option>
+              ))}
+            </select>
+          </Field>
           <button
             type="button"
             className="btn btn-secondary btn-sm self-start"

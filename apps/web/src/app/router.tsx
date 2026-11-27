@@ -12,6 +12,7 @@ import { ProfilePage } from '../features/profile/ProfilePage.tsx';
 import { NotificationsPage } from '../features/community/community.tsx';
 import { PublicProfilePage } from '../features/community/gamification.tsx';
 import { InquiriesPage } from '../features/inquiries/InquiriesPage.tsx';
+import { BugsPage } from '../features/bugs/BugsPage.tsx';
 import { InquiryPage, NewInquiryPage } from '../features/inquiries/InquiryPages.tsx';
 import { UpdatesPage } from '../features/updates/UpdatesPage.tsx';
 import { EditRequestPage, NewRequestPage } from '../features/requests/RequestEditorPages.tsx';
@@ -75,6 +76,7 @@ export const router = createBrowserRouter([
               { path: '/requests/:id', element: <RequestPage /> },
               { path: '/requests/:id/edit', element: <EditRequestPage /> },
               { path: '/inquiries', element: <InquiriesPage /> },
+              { path: '/bugs', element: <BugsPage /> },
               { path: '/inquiries/new', element: <NewInquiryPage /> },
               { path: '/inquiries/:id', element: <InquiryPage /> },
               { path: '/updates', element: <UpdatesPage /> },

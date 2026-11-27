@@ -4,6 +4,7 @@ import {
   REACTION_KINDS,
   achievementInputSchema,
   adminUserUpdateSchema,
+  bugRegistryQuerySchema,
   challengeInputSchema,
   commentInputSchema,
   commentTargetParamsSchema,
@@ -82,6 +83,11 @@ export function registerCommunityApiRoutes(app: FastifyInstance, deps: Community
   app.get('/api/inquiries', async (request) => inquiries.list(viewerOf(request), inquiryListQuerySchema.parse(request.query)));
 
   app.get('/api/inquiries/hot', async (request) => inquiries.hot(viewerOf(request)));
+
+  app.get('/api/bugs', async (request) => {
+    const query = bugRegistryQuerySchema.parse(request.query);
+    return inquiries.listBugs(viewerOf(request), query.filter, query.limit);
+  });
 
   app.post('/api/inquiries', async (request, reply) => {
     const created = await inquiries.create(viewerOf(request), inquiryInputSchema.parse(request.body));
@@ -263,8 +269,8 @@ export function registerCommunityApiRoutes(app: FastifyInstance, deps: Community
 
   /** מה מוצג בעמוד הבית, והפעילות האחרונה. */
   app.get('/api/home', async (request): Promise<{ sections: HomeSettingsDto; activity: ActivityItemDto[] }> => {
-    requireAuth(request);
-    const [sections, activity] = await Promise.all([admin.getHomeSettings(), admin.recentActivity()]);
+    const viewer = viewerOf(request);
+    const [sections, activity] = await Promise.all([admin.getHomeSettings(), admin.recentActivity(8, viewer)]);
     return { sections, activity };
   });
 

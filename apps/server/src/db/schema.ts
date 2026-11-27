@@ -280,6 +280,7 @@ export const notifications = pgTable(
 export const inquiryType = pgEnum('inquiry_type', ['question', 'suggestion', 'bug']);
 export const inquiryVisibility = pgEnum('inquiry_visibility', ['public', 'private']);
 export const inquiryStatus = pgEnum('inquiry_status', ['open', 'answered', 'closed']);
+export const bugStatus = pgEnum('bug_status', ['new', 'in_progress', 'resolved', 'closed']);
 
 export const inquiries = pgTable(
   'inquiries',
@@ -292,6 +293,7 @@ export const inquiries = pgTable(
     /** פנייה פרטית גלויה רק לפותח שלה ולמנהלי Flow. */
     visibility: inquiryVisibility('visibility').notNull(),
     status: inquiryStatus('status').notNull().default('open'),
+    bugStatus: bugStatus('bug_status').notNull().default('new'),
     title: text('title').notNull(),
     body: text('body').notNull(),
     cubeName: text('cube_name').notNull().default(''),

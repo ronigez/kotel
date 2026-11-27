@@ -7,6 +7,7 @@ import { Avatar } from '../features/profile/Avatar.tsx';
 const NAV_LINKS = [
   { to: '/requests', label: 'בקשות לקוביות' },
   { to: '/inquiries', label: 'פניות' },
+  { to: '/bugs', label: 'תקלות' },
   { to: '/updates', label: 'מה חדש' },
 ];
 

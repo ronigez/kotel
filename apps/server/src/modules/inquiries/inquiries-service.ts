@@ -3,6 +3,8 @@ import {
   DEFAULT_VISIBILITY,
   HOT_DISCUSSION_THRESHOLD,
   MAX_INQUIRIES_PER_DAY,
+  type BugRegistryDto,
+  type BugRegistryFilter,
   type InquiryAdminUpdate,
   type InquiryDetailDto,
   type InquiryInput,
@@ -77,6 +79,40 @@ export class InquiriesService {
       .orderBy(desc(inquiries.lastActivityAt), desc(inquiries.id))
       .limit(filters.limit);
     return this.toSummaries(viewer, rows);
+  }
+
+  async listBugs(viewer: Viewer, filter: BugRegistryFilter, limit?: number): Promise<BugRegistryDto> {
+    const conditions: SQL[] = [eq(inquiries.type, 'bug'), isNull(inquiries.deletedAt)];
+    if (viewer.role !== 'admin') conditions.push(eq(inquiries.visibility, 'public'));
+    if (filter === 'open') conditions.push(inArray(inquiries.bugStatus, ['new', 'in_progress']));
+    else if (filter === 'public') conditions.push(eq(inquiries.visibility, 'public'));
+    else if (filter === 'private') conditions.push(eq(inquiries.visibility, 'private'));
+    else if (filter === 'resolved') conditions.push(inArray(inquiries.bugStatus, ['resolved', 'closed']));
+
+    const where = and(...conditions);
+    const bugRows = this.db
+      .select({ inquiry: inquiries, authorRealName: users.realName })
+      .from(inquiries)
+      .innerJoin(users, eq(inquiries.authorId, users.id))
+      .where(where)
+      .orderBy(desc(inquiries.createdAt), desc(inquiries.id));
+    const [totalRows, rows] = await Promise.all([
+      this.db.select({ value: count() }).from(inquiries).where(where),
+      limit === undefined ? bugRows : bugRows.limit(limit),
+    ]);
+
+    return {
+      total: totalRows[0]?.value ?? 0,
+      items: rows.map(({ inquiry, authorRealName }) => ({
+        id: inquiry.id,
+        title: inquiry.title,
+        excerpt: inquiry.body.length > 240 ? `${inquiry.body.slice(0, 240)}…` : inquiry.body,
+        authorName: viewer.role === 'admin' ? authorRealName : null,
+        openedAt: inquiry.createdAt.toISOString(),
+        status: inquiry.bugStatus,
+        visibility: inquiry.visibility,
+      })),
+    };
   }
 
   /** "הכי מדוברים השבוע": פניות ציבוריות עם הכי הרבה תגובות בשבעת הימים האחרונים. */
@@ -172,7 +208,15 @@ export class InquiriesService {
 
       if (change.visibility && change.visibility !== row.visibility) {
         set.visibility = change.visibility;
+        if (change.visibility === 'public') set.lastActivityAt = now;
         changes.push(change.visibility === 'public' ? 'made_public' : 'made_private');
+      }
+      if (change.bugStatus !== undefined) {
+        if (row.type !== 'bug') throw errors.conflict('אפשר לעדכן סטטוס רק לדיווח על תקלה');
+        if (change.bugStatus !== row.bugStatus) {
+          set.bugStatus = change.bugStatus;
+          set.lastActivityAt = now;
+        }
       }
       if (change.status && change.status !== row.status) {
         set.status = change.status;
@@ -243,6 +287,7 @@ export class InquiriesService {
         type: row.type,
         visibility: row.visibility,
         status: row.status,
+        ...(row.type === 'bug' ? { bugStatus: row.bugStatus } : {}),
         title: row.title,
         cubeName: row.cubeName,
         bugVerified: row.bugVerified,

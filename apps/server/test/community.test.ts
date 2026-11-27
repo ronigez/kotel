@@ -118,8 +118,14 @@ describe('פניות ופרטיות', () => {
 
   it('מנהל חושף דיווח לציבור, והמדווח נשאר אנונימי למשתמשים', async () => {
     const bug = await openInquiry(dana, 'bug', 'תקלה שכולם צריכים להכיר');
+    clock = new Date(clock.getTime() + 60_000);
+    await openInquiry(dana, 'question', 'שאלה חדשה יותר');
+    clock = new Date(clock.getTime() + 60_000);
     expect((await patch(yoav, `/api/admin/inquiries/${bug}`, { visibility: 'public' })).statusCode).toBe(403);
     expect((await patch(noa, `/api/admin/inquiries/${bug}`, { visibility: 'public' })).statusCode).toBe(200);
+
+    const publicList = (await yoav.get('/api/inquiries?limit=1')).json<InquirySummaryDto[]>();
+    expect(publicList.map((item) => item.id)).toContain(bug);
 
     const asUser = await yoav.get(`/api/inquiries/${bug}`);
     expect(asUser.statusCode).toBe(200);
@@ -130,6 +136,52 @@ describe('פניות ופרטיות', () => {
     const asAdmin = (await noa.get(`/api/inquiries/${bug}`)).json<InquiryDetailDto>();
     expect(asAdmin.authorRealName).toBe('דנה לוי');
     expect(await kinds(dana)).toContain('inquiry_updated');
+  });
+
+  it('מאגר התקלות מסנן לפי הרשאות וסטטוס בלי לשנות את רשומת הפנייה', async () => {
+    const privateBug = await openInquiry(dana, 'bug', 'תקלה פרטית למאגר');
+    const publicBug = await openInquiry(dana, 'bug', 'תקלה פתוחה לציבור');
+    const resolvedBug = await openInquiry(dana, 'bug', 'תקלה שנפתרה');
+    await patch(noa, `/api/admin/inquiries/${publicBug}`, { visibility: 'public', bugStatus: 'in_progress' });
+    await patch(noa, `/api/admin/inquiries/${resolvedBug}`, { visibility: 'public', bugStatus: 'resolved' });
+
+    const publicOpen = (await yoav.get('/api/bugs')).json<{ total: number; items: { id: number; status: string; authorName: string | null }[] }>();
+    expect(publicOpen.total).toBe(1);
+    expect(publicOpen.items).toMatchObject([{ id: publicBug, status: 'in_progress', authorName: null }]);
+    expect((await patch(yoav, `/api/admin/inquiries/${publicBug}`, { bugStatus: 'closed' })).statusCode).toBe(403);
+
+    expect((await yoav.get('/api/bugs?filter=private')).json<{ total: number }>().total).toBe(0);
+    expect((await yoav.get('/api/bugs?filter=resolved')).json<{ total: number }>().total).toBe(1);
+    expect((await noa.get('/api/bugs?filter=private')).json<{ total: number }>().total).toBe(1);
+    expect((await noa.get('/api/bugs?filter=all')).json<{ total: number }>().total).toBe(3);
+    expect((await noa.get(`/api/inquiries/${privateBug}`)).json<InquiryDetailDto>().bugStatus).toBe('new');
+    expect((await patch(noa, `/api/admin/inquiries/${publicBug}`, { bugStatus: 'closed' })).statusCode).toBe(200);
+    expect((await yoav.get('/api/bugs?filter=open')).json<{ total: number }>().total).toBe(0);
+    expect((await yoav.get('/api/bugs?filter=resolved')).json<{ total: number }>().total).toBe(2);
+    expect((await patch(noa, `/api/admin/inquiries/${publicBug}`, { bugStatus: 'resolved' })).statusCode).toBe(200);
+
+    const question = await openInquiry(dana, 'question');
+    expect((await patch(noa, `/api/admin/inquiries/${question}`, { bugStatus: 'closed' })).statusCode).toBe(409);
+  });
+
+  it('אירועי פתיחה ותחזוקת תקלה מופיעים בפעילות האחרונה לפי הרשאות', async () => {
+    const bug = await openInquiry(dana, 'bug', 'תקלה עם אירועים');
+    const privateAdminActivity = (await noa.get('/api/home')).json<{ activity: { title: string; label?: string }[] }>();
+    expect(privateAdminActivity.activity.some((item) => item.title === 'תקלה עם אירועים' && item.label === 'תקלה חדשה')).toBe(true);
+
+    const privateUserActivity = (await yoav.get('/api/home')).json<{ activity: { title: string }[] }>();
+    expect(privateUserActivity.activity.some((item) => item.title === 'תקלה עם אירועים')).toBe(false);
+
+    await patch(noa, `/api/admin/inquiries/${bug}`, { visibility: 'public', bugStatus: 'in_progress' });
+    const publicActivity = (await yoav.get('/api/home')).json<{ activity: { title: string; label?: string }[] }>();
+    expect(publicActivity.activity.some((item) => item.title === 'תקלה עם אירועים' && item.label === 'תקלה נחשפה לכלל המשתמשים')).toBe(true);
+    expect(publicActivity.activity.some((item) => item.title === 'תקלה עם אירועים' && item.label === 'סטטוס התקלה: בטיפול')).toBe(true);
+
+    await patch(noa, `/api/admin/inquiries/${bug}`, { bugStatus: 'resolved' });
+    await patch(noa, `/api/admin/inquiries/${bug}`, { bugStatus: 'closed' });
+    const resolvedActivity = (await yoav.get('/api/home')).json<{ activity: { title: string; label?: string }[] }>();
+    expect(resolvedActivity.activity.some((item) => item.title === 'תקלה עם אירועים' && item.label === 'סטטוס התקלה: נפתרה')).toBe(true);
+    expect(resolvedActivity.activity.some((item) => item.title === 'תקלה עם אירועים' && item.label === 'סטטוס התקלה: נסגרה')).toBe(true);
   });
 
   it('בשאלה ציבורית מוצג הכינוי של השואל, ולא השם האמיתי', async () => {
