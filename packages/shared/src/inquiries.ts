@@ -45,8 +45,13 @@ export const BUG_REGISTRY_FILTERS = ['open', 'all', 'public', 'private', 'resolv
 export type BugRegistryFilter = (typeof BUG_REGISTRY_FILTERS)[number];
 export const bugRegistryQuerySchema = z.object({
   filter: z.enum(BUG_REGISTRY_FILTERS).default('open'),
+  q: z.string().max(100).optional().transform((value) => value?.trim() || undefined),
+  status: z.enum(BUG_STATUSES).optional(),
+  visibility: z.enum(INQUIRY_VISIBILITIES).optional(),
+  authorId: z.uuid().optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
 });
+export type BugRegistryQuery = z.infer<typeof bugRegistryQuerySchema>;
 
 /** כמה תגובות בשבוע הופכות פנייה ל"דיון חם". */
 export const HOT_DISCUSSION_THRESHOLD = 5;
@@ -140,13 +145,29 @@ export interface BugRegistryItemDto {
   /** השם האמיתי למנהלים בלבד; משתמשים רגילים רואים דיווחים כאנונימיים. */
   authorName: string | null;
   openedAt: string;
+  updatedAt: string;
   status: BugStatus;
   visibility: InquiryVisibility;
+}
+
+export interface BugRegistryAuthorDto {
+  id: string;
+  name: string;
+}
+
+export interface BugRegistrySummaryDto {
+  total: number;
+  open: number;
+  inProgress: number;
+  public: number;
 }
 
 export interface BugRegistryDto {
   total: number;
   items: BugRegistryItemDto[];
+  summary: BugRegistrySummaryDto;
+  /** מוחזר רק למנהל כדי למלא את מסנן המשתמשים. */
+  authors: BugRegistryAuthorDto[];
 }
 
 export interface InquiryDetailDto extends InquirySummaryDto {

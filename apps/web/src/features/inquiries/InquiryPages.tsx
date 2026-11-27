@@ -1,12 +1,12 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import {
   DEFAULT_VISIBILITY,
   BUG_STATUSES,
   BUG_STATUS_LABELS,
-  INQUIRY_STATUSES,
   INQUIRY_STATUS_LABELS,
+  INQUIRY_STATUSES,
   INQUIRY_TYPES,
   INQUIRY_TYPE_LABELS,
   inquiryInputSchema,
@@ -15,11 +15,13 @@ import {
   type InquiryStatus,
   type InquiryType,
   type BugStatus,
+  type AuditEntryDto,
+  type AuditPageDto,
 } from '@kotel/shared';
 import { useToast } from '../../components/toast.tsx';
 import { Banner, EmptyState, Field, Spinner } from '../../components/ui.tsx';
 import { ApiError, api } from '../../lib/api.ts';
-import { formatRelative } from '../../lib/format.ts';
+import { formatDateTime, formatRelative } from '../../lib/format.ts';
 import { ME_QUERY_KEY, useMe } from '../auth/session.tsx';
 import { ReportButton, Thread, UserChip } from '../comments/Thread.tsx';
 import { InquiryBadges } from './InquiriesPage.tsx';
@@ -146,6 +148,7 @@ function AdminControls({ inquiry }: { inquiry: InquiryDetailDto }) {
       void queryClient.invalidateQueries({ queryKey: ['inquiries'] });
       void queryClient.invalidateQueries({ queryKey: ['bugs'] });
       void queryClient.invalidateQueries({ queryKey: ['home'] });
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'bug-history', inquiry.id] });
     },
     onError: (error) => toast.error(error.message),
   });
@@ -220,6 +223,74 @@ function AdminControls({ inquiry }: { inquiry: InquiryDetailDto }) {
   );
 }
 
+function describeBugChange(entry: AuditEntryDto): string {
+  const details = entry.details;
+  if (!details) return 'עדכון תקלה';
+  const changes: string[] = [];
+  if (details.visibility === 'public') changes.push('נחשפה לכלל המשתמשים');
+  else if (details.visibility === 'private') changes.push('הפכה לפרטית');
+  if (typeof details.bugStatus === 'string' && details.bugStatus in BUG_STATUS_LABELS) {
+    changes.push(`סטטוס: ${BUG_STATUS_LABELS[details.bugStatus as BugStatus]}`);
+  }
+  if (typeof details.status === 'string' && details.status in INQUIRY_STATUS_LABELS) {
+    changes.push(`סטטוס הדיון: ${INQUIRY_STATUS_LABELS[details.status as InquiryStatus]}`);
+  }
+  if (typeof details.bugVerified === 'boolean') changes.push(details.bugVerified ? 'התקלה אומתה' : 'אימות התקלה בוטל');
+  return changes.join(' · ') || 'עדכון תקלה';
+}
+
+function BugHistory({ inquiry }: { inquiry: InquiryDetailDto }) {
+  const params = new URLSearchParams({ targetType: 'inquiry', targetId: String(inquiry.id), limit: '50' });
+  const query = useInfiniteQuery({
+    queryKey: ['admin', 'bug-history', inquiry.id],
+    queryFn: ({ pageParam }) => {
+      const pageParams = new URLSearchParams(params);
+      if (pageParam) pageParams.set('before', pageParam);
+      return api.get<AuditPageDto>(`/api/admin/audit?${pageParams.toString()}`);
+    },
+    initialPageParam: null as string | null,
+    getNextPageParam: (lastPage) => lastPage.nextCursor,
+  });
+  const entries = query.data?.pages.flatMap((page) => page.items).reverse() ?? [];
+
+  return (
+    <section className="stone-card flex flex-col gap-3 p-5" aria-labelledby="bug-history-title">
+      <h2 id="bug-history-title" className="text-lg font-bold">היסטוריית התקלה</h2>
+      {query.isPending ? <Spinner label="טוען היסטוריה" /> : null}
+      {query.isError ? <Banner tone="error">{query.error.message}</Banner> : null}
+      {query.isSuccess ? (
+        <ol className="flex flex-col gap-3">
+          <li className="border-s-2 border-line-strong ps-3">
+            <p className="font-semibold">התקלה נפתחה</p>
+            <p className="text-sm text-ink-soft">
+              {inquiry.authorRealName ?? 'משתמש'} · {formatDateTime(inquiry.createdAt)}
+            </p>
+          </li>
+          {entries.map((entry) => (
+            <li key={entry.id} className="border-s-2 border-line-strong ps-3">
+              <p className="font-semibold">{describeBugChange(entry)}</p>
+              <p className="text-sm text-ink-soft">
+                {entry.actorRealName ?? 'לא מזוהה'} · {formatDateTime(entry.at)}
+              </p>
+            </li>
+          ))}
+        </ol>
+      ) : null}
+      {query.hasNextPage ? (
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm self-start"
+          onClick={() => void query.fetchNextPage()}
+          disabled={query.isFetchingNextPage}
+        >
+          {query.isFetchingNextPage ? <Spinner /> : null}
+          טעינת שינויים קודמים
+        </button>
+      ) : null}
+    </section>
+  );
+}
+
 export function InquiryPage() {
   const id = Number(useParams().id);
   const me = useMe();
@@ -261,11 +332,13 @@ export function InquiryPage() {
     );
   }
   const inquiry = query.data;
+  const backTo = me.role === 'admin' && inquiry.type === 'bug' ? '/admin/bugs' : '/inquiries';
+  const backLabel = me.role === 'admin' && inquiry.type === 'bug' ? 'חזרה למאגר התקלות' : 'לכל הפניות';
 
   return (
     <div className="flex flex-col gap-6">
-      <Link to="/inquiries" className="self-start font-semibold text-primary hover:underline">
-        ← לכל הפניות
+      <Link to={backTo} className="self-start font-semibold text-primary hover:underline">
+        ← {backLabel}
       </Link>
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="flex min-w-0 flex-col gap-6">
@@ -307,7 +380,14 @@ export function InquiryPage() {
           </article>
           <Thread targetType="inquiry" targetId={inquiry.id} canComment={inquiry.canComment} />
         </div>
-        <aside className="flex min-w-0 flex-col gap-6">{me.role === 'admin' ? <AdminControls inquiry={inquiry} /> : null}</aside>
+        <aside className="flex min-w-0 flex-col gap-6">
+          {me.role === 'admin' ? (
+            <>
+              <AdminControls inquiry={inquiry} />
+              {inquiry.type === 'bug' ? <BugHistory inquiry={inquiry} /> : null}
+            </>
+          ) : null}
+        </aside>
       </div>
     </div>
   );

@@ -1,4 +1,4 @@
-import { desc, eq, lt } from 'drizzle-orm';
+import { and, desc, eq, lt } from 'drizzle-orm';
 import type { AuditEntryDto, AuditPageDto, Role } from '@kotel/shared';
 import type { Db, DbExecutor } from '../../db/client.ts';
 import { auditLog, users } from '../../db/schema.ts';
@@ -41,13 +41,19 @@ export class AuditService {
   }
 
   /** מחזיר רשומות מהחדשה לישנה. `before` הוא המזהה האחרון מהעמוד הקודם. */
-  async list(params: { limit: number; before?: number }): Promise<AuditPageDto> {
+  async list(params: { limit: number; before?: number; targetType?: string; targetId?: string }): Promise<AuditPageDto> {
     const limit = Math.min(Math.max(params.limit, 1), AUDIT_PAGE_SIZE_MAX);
     const rows = await this.db
       .select({ entry: auditLog, actorRealName: users.realName })
       .from(auditLog)
       .leftJoin(users, eq(auditLog.actorUserId, users.id))
-      .where(params.before ? lt(auditLog.id, params.before) : undefined)
+      .where(
+        and(
+          params.before ? lt(auditLog.id, params.before) : undefined,
+          params.targetType ? eq(auditLog.targetType, params.targetType) : undefined,
+          params.targetId ? eq(auditLog.targetId, params.targetId) : undefined,
+        ),
+      )
       .orderBy(desc(auditLog.id))
       .limit(limit + 1);
 

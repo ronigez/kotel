@@ -86,7 +86,7 @@ export function registerCommunityApiRoutes(app: FastifyInstance, deps: Community
 
   app.get('/api/bugs', async (request) => {
     const query = bugRegistryQuerySchema.parse(request.query);
-    return inquiries.listBugs(viewerOf(request), query.filter, query.limit);
+    return inquiries.listBugs(viewerOf(request), query);
   });
 
   app.post('/api/inquiries', async (request, reply) => {

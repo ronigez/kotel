@@ -145,20 +145,33 @@ describe('פניות ופרטיות', () => {
     await patch(noa, `/api/admin/inquiries/${publicBug}`, { visibility: 'public', bugStatus: 'in_progress' });
     await patch(noa, `/api/admin/inquiries/${resolvedBug}`, { visibility: 'public', bugStatus: 'resolved' });
 
-    const publicOpen = (await yoav.get('/api/bugs')).json<{ total: number; items: { id: number; status: string; authorName: string | null }[] }>();
+    const publicOpen = (
+      await yoav.get('/api/bugs')
+    ).json<{
+      total: number;
+      summary: { total: number; open: number; inProgress: number; public: number };
+      authors: { id: string; name: string }[];
+      items: { id: number; status: string; authorName: string | null; updatedAt: string }[];
+    }>();
     expect(publicOpen.total).toBe(1);
     expect(publicOpen.items).toMatchObject([{ id: publicBug, status: 'in_progress', authorName: null }]);
+    expect(publicOpen.summary).toEqual({ total: 2, open: 1, inProgress: 1, public: 2 });
+    expect(publicOpen.authors).toEqual([]);
     expect((await patch(yoav, `/api/admin/inquiries/${publicBug}`, { bugStatus: 'closed' })).statusCode).toBe(403);
 
     expect((await yoav.get('/api/bugs?filter=private')).json<{ total: number }>().total).toBe(0);
     expect((await yoav.get('/api/bugs?filter=resolved')).json<{ total: number }>().total).toBe(1);
     expect((await noa.get('/api/bugs?filter=private')).json<{ total: number }>().total).toBe(1);
     expect((await noa.get('/api/bugs?filter=all')).json<{ total: number }>().total).toBe(3);
+    expect((await noa.get('/api/bugs?filter=all&status=resolved')).json<{ total: number }>().total).toBe(1);
+    expect((await noa.get(`/api/bugs?filter=all&authorId=${(await dana.me()).id}`)).json<{ total: number }>().total).toBe(3);
+    expect((await noa.get('/api/bugs?filter=all&q=תקלה+שנפתרה')).json<{ total: number }>().total).toBe(1);
     expect((await noa.get(`/api/inquiries/${privateBug}`)).json<InquiryDetailDto>().bugStatus).toBe('new');
     expect((await patch(noa, `/api/admin/inquiries/${publicBug}`, { bugStatus: 'closed' })).statusCode).toBe(200);
     expect((await yoav.get('/api/bugs?filter=open')).json<{ total: number }>().total).toBe(0);
     expect((await yoav.get('/api/bugs?filter=resolved')).json<{ total: number }>().total).toBe(2);
     expect((await patch(noa, `/api/admin/inquiries/${publicBug}`, { bugStatus: 'resolved' })).statusCode).toBe(200);
+    expect((await noa.get(`/api/inquiries/${publicBug}`)).json<InquiryDetailDto>().visibility).toBe('public');
 
     const question = await openInquiry(dana, 'question');
     expect((await patch(noa, `/api/admin/inquiries/${question}`, { bugStatus: 'closed' })).statusCode).toBe(409);
@@ -182,6 +195,11 @@ describe('פניות ופרטיות', () => {
     const resolvedActivity = (await yoav.get('/api/home')).json<{ activity: { title: string; label?: string }[] }>();
     expect(resolvedActivity.activity.some((item) => item.title === 'תקלה עם אירועים' && item.label === 'סטטוס התקלה: נפתרה')).toBe(true);
     expect(resolvedActivity.activity.some((item) => item.title === 'תקלה עם אירועים' && item.label === 'סטטוס התקלה: נסגרה')).toBe(true);
+
+    const history = (await noa.get(`/api/admin/audit?targetType=inquiry&targetId=${bug}`)).json<AuditPageDto>();
+    expect(history.items.length).toBeGreaterThan(0);
+    expect(history.items.every((item) => item.targetType === 'inquiry' && item.targetId === String(bug))).toBe(true);
+    expect((await yoav.get(`/api/admin/audit?targetType=inquiry&targetId=${bug}`)).statusCode).toBe(403);
   });
 
   it('בשאלה ציבורית מוצג הכינוי של השואל, ולא השם האמיתי', async () => {

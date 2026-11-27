@@ -4,7 +4,7 @@ import {
   HOT_DISCUSSION_THRESHOLD,
   MAX_INQUIRIES_PER_DAY,
   type BugRegistryDto,
-  type BugRegistryFilter,
+  type BugRegistryQuery,
   type InquiryAdminUpdate,
   type InquiryDetailDto,
   type InquiryInput,
@@ -81,34 +81,65 @@ export class InquiriesService {
     return this.toSummaries(viewer, rows);
   }
 
-  async listBugs(viewer: Viewer, filter: BugRegistryFilter, limit?: number): Promise<BugRegistryDto> {
-    const conditions: SQL[] = [eq(inquiries.type, 'bug'), isNull(inquiries.deletedAt)];
-    if (viewer.role !== 'admin') conditions.push(eq(inquiries.visibility, 'public'));
-    if (filter === 'open') conditions.push(inArray(inquiries.bugStatus, ['new', 'in_progress']));
-    else if (filter === 'public') conditions.push(eq(inquiries.visibility, 'public'));
-    else if (filter === 'private') conditions.push(eq(inquiries.visibility, 'private'));
-    else if (filter === 'resolved') conditions.push(inArray(inquiries.bugStatus, ['resolved', 'closed']));
+  async listBugs(viewer: Viewer, filters: BugRegistryQuery): Promise<BugRegistryDto> {
+    const baseConditions: SQL[] = [eq(inquiries.type, 'bug'), isNull(inquiries.deletedAt)];
+    if (viewer.role !== 'admin') baseConditions.push(eq(inquiries.visibility, 'public'));
+    const conditions = [...baseConditions];
+    if (filters.filter === 'open') conditions.push(inArray(inquiries.bugStatus, ['new', 'in_progress']));
+    else if (filters.filter === 'public') conditions.push(eq(inquiries.visibility, 'public'));
+    else if (filters.filter === 'private') conditions.push(eq(inquiries.visibility, 'private'));
+    else if (filters.filter === 'resolved') conditions.push(inArray(inquiries.bugStatus, ['resolved', 'closed']));
+    if (filters.q) {
+      const pattern = `%${escapeLike(filters.q)}%`;
+      conditions.push(ilike(inquiries.title, pattern));
+    }
+    if (filters.status) conditions.push(eq(inquiries.bugStatus, filters.status));
+    if (filters.visibility) conditions.push(eq(inquiries.visibility, filters.visibility));
+    if (filters.authorId) conditions.push(eq(inquiries.authorId, filters.authorId));
 
     const where = and(...conditions);
+    const baseWhere = and(...baseConditions);
     const bugRows = this.db
       .select({ inquiry: inquiries, authorRealName: users.realName })
       .from(inquiries)
       .innerJoin(users, eq(inquiries.authorId, users.id))
       .where(where)
       .orderBy(desc(inquiries.createdAt), desc(inquiries.id));
-    const [totalRows, rows] = await Promise.all([
+    const [totalRows, rows, summaryRows, authorRows] = await Promise.all([
       this.db.select({ value: count() }).from(inquiries).where(where),
-      limit === undefined ? bugRows : bugRows.limit(limit),
+      filters.limit === undefined ? bugRows : bugRows.limit(filters.limit),
+      this.db
+        .select({ status: inquiries.bugStatus, visibility: inquiries.visibility, value: count() })
+        .from(inquiries)
+        .where(baseWhere)
+        .groupBy(inquiries.bugStatus, inquiries.visibility),
+      viewer.role === 'admin'
+        ? this.db
+            .select({ id: users.id, name: users.realName })
+            .from(inquiries)
+            .innerJoin(users, eq(inquiries.authorId, users.id))
+            .where(baseWhere)
+            .groupBy(users.id, users.realName)
+            .orderBy(users.realName)
+        : Promise.resolve([] as { id: string; name: string }[]),
     ]);
 
     return {
       total: totalRows[0]?.value ?? 0,
+      summary: {
+        total: summaryRows.reduce((total, row) => total + row.value, 0),
+        open: summaryRows.reduce((total, row) => total + (row.status === 'new' || row.status === 'in_progress' ? row.value : 0), 0),
+        inProgress: summaryRows.reduce((total, row) => total + (row.status === 'in_progress' ? row.value : 0), 0),
+        public: summaryRows.reduce((total, row) => total + (row.visibility === 'public' ? row.value : 0), 0),
+      },
+      authors: authorRows,
       items: rows.map(({ inquiry, authorRealName }) => ({
         id: inquiry.id,
         title: inquiry.title,
         excerpt: inquiry.body.length > 240 ? `${inquiry.body.slice(0, 240)}…` : inquiry.body,
         authorName: viewer.role === 'admin' ? authorRealName : null,
         openedAt: inquiry.createdAt.toISOString(),
+        updatedAt: inquiry.updatedAt.toISOString(),
         status: inquiry.bugStatus,
         visibility: inquiry.visibility,
       })),

@@ -6,6 +6,8 @@ import { AUDIT_PAGE_SIZE_MAX, type AuditService } from './audit-service.ts';
 const listQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(AUDIT_PAGE_SIZE_MAX).default(50),
   before: z.coerce.number().int().positive().optional(),
+  targetType: z.string().max(80).optional(),
+  targetId: z.string().max(100).optional(),
 });
 
 export function registerAuditRoutes(app: FastifyInstance, deps: { audit: AuditService }): void {

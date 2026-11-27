@@ -6,6 +6,7 @@ import { api } from '../../lib/api.ts';
 const TABS = [
   { to: '/admin', label: 'נתונים', end: true },
   { to: '/admin/reports', label: 'דיווחים' },
+  { to: '/admin/bugs', label: 'תקלות' },
   { to: '/admin/users', label: 'משתמשים' },
   { to: '/admin/updates', label: 'עדכונים' },
   { to: '/admin/gamification', label: 'משחקיות' },
