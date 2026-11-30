@@ -10,7 +10,7 @@ async function main(): Promise<void> {
   const database = await createDatabase(config.db);
   try {
     await database.migrate();
-    console.log('ה-Migrations הושלמו בהצלחה');
+    console.log('Database migrations completed successfully');
   } finally {
     await database.close();
   }

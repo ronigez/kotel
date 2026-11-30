@@ -28,7 +28,11 @@ export function DevLoginPage() {
         {config.data && (config.data.mode !== 'dev' || !state) ? (
           <>
             <Banner tone="warning">
-              {config.data.mode !== 'dev' ? 'מצב הפיתוח כבוי בסביבה הזו.' : 'צריך להתחיל את ההתחברות ממסך הכניסה.'}
+              {config.data.mode === 'setup'
+                ? 'ההתחברות הארגונית עדיין לא הוגדרה.'
+                : config.data.mode !== 'dev'
+                  ? 'מצב הפיתוח כבוי בסביבה הזו.'
+                  : 'צריך להתחיל את ההתחברות ממסך הכניסה.'}
             </Banner>
             <Link to="/login" className="btn btn-secondary self-start">
               חזרה למסך הכניסה

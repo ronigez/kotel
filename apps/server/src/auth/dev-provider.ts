@@ -71,11 +71,11 @@ export class DevAuthProvider implements AuthProvider {
   }): Promise<AuthenticatedIdentity> {
     const state = callbackUrl.searchParams.get('state') ?? '';
     if (!safeEqual(state, transient.state)) {
-      throw new Error('ערך ה-state לא תואם לתהליך ההתחברות');
+      throw new Error('The state value does not match the login attempt');
     }
     const persona = PERSONAS.find((candidate) => candidate.id === callbackUrl.searchParams.get('persona'));
     if (!persona) {
-      throw new Error('משתמש הדמה לא קיים');
+      throw new Error('The requested demo user does not exist');
     }
     return {
       subject: `dev:${persona.id}`,

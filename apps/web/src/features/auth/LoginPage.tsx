@@ -1,6 +1,9 @@
 import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Navigate, useSearchParams } from 'react-router';
+import type { AuthConfigDto } from '@kotel/shared';
 import { Banner, FullPage, Spinner } from '../../components/ui.tsx';
+import { api } from '../../lib/api.ts';
 import { KotelWall } from '../wall/KotelWall.tsx';
 import { consumeSessionExpired, loginUrl, useSession } from './session.tsx';
 
@@ -8,6 +11,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   login_failed: 'ההתחברות לא הצליחה. נסו שוב.',
   account_disabled: 'החשבון הושבת. פנו לצוות Flow.',
   provider_unavailable: 'מערכת ההזדהות הארגונית לא זמינה כרגע. נסו שוב בעוד כמה דקות.',
+  setup_required: 'המערכת עדיין לא הוגדרה. יש לפנות לצוות התמיכה כדי להפעיל התחברות ארגונית.',
 };
 
 const WALL_SEEN_FLAG = 'kotel.wallSeen';
@@ -26,6 +30,10 @@ function wallAlreadySeen(): boolean {
  */
 export function LoginPage() {
   const session = useSession();
+  const authConfig = useQuery({
+    queryKey: ['auth-config'],
+    queryFn: () => api.get<AuthConfigDto>('/api/auth/config'),
+  });
   const [params] = useSearchParams();
   const [instant] = useState(wallAlreadySeen);
   const [built, setBuilt] = useState(instant);
@@ -82,17 +90,31 @@ export function LoginPage() {
                 <Banner tone="error">{errorMessage}</Banner>
               </div>
             ) : null}
+            {authConfig.data?.mode === 'setup' ? (
+              <div className="w-full text-start">
+                <Banner tone="warning">
+                  ההתחברות הארגונית עדיין לא הוגדרה. יש להגדיר את החיבור הארגוני לפני שניתן יהיה להתחבר.
+                </Banner>
+              </div>
+            ) : null}
+            {authConfig.data?.temporaryStorage ? (
+              <div className="w-full text-start">
+                <Banner tone="warning">הנתונים נשמרים זמנית ויימחקו כשהשרת יופעל מחדש.</Banner>
+              </div>
+            ) : null}
 
-            <a
-              href={loginUrl(returnTo)}
-              className="btn btn-lg mt-1 bg-[#efe6cf] text-[#1f2326] shadow-[0_3px_0_#b9ac8b] hover:brightness-105 active:translate-y-0.5"
-              aria-disabled={redirecting || !built}
-              tabIndex={built ? 0 : -1}
-              onClick={() => setRedirecting(true)}
-            >
-              {redirecting ? <Spinner label="מעביר להתחברות" /> : null}
-              התחברות ארגונית
-            </a>
+            {authConfig.data?.mode === 'setup' ? null : (
+              <a
+                href={loginUrl(returnTo)}
+                className="btn btn-lg mt-1 bg-[#efe6cf] text-[#1f2326] shadow-[0_3px_0_#b9ac8b] hover:brightness-105 active:translate-y-0.5"
+                aria-disabled={redirecting || !built}
+                tabIndex={built ? 0 : -1}
+                onClick={() => setRedirecting(true)}
+              >
+                {redirecting ? <Spinner label="מעביר להתחברות" /> : null}
+                התחברות ארגונית
+              </a>
+            )}
             <p className="text-sm text-[#f3eee2]/70">הכניסה עם המשתמש הארגוני שלך, בלי סיסמה נוספת</p>
           </div>
         </div>

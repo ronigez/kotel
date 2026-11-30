@@ -28,7 +28,7 @@ export interface ApiErrorBody {
   };
 }
 
-export type AuthMode = 'oidc' | 'dev';
+export type AuthMode = 'oidc' | 'dev' | 'setup';
 
 export interface DevPersonaDto {
   id: string;
@@ -41,6 +41,8 @@ export interface AuthConfigDto {
   mode: AuthMode;
   /** משתמשי הדמה של מצב הפיתוח. ריק תמיד כשההזדהות היא OIDC. */
   devPersonas: DevPersonaDto[];
+  /** True when data is stored only in process memory and will be lost on restart. */
+  temporaryStorage: boolean;
 }
 
 /** המשתמש המחובר, כפי שהוא רואה את עצמו. */

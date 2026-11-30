@@ -140,9 +140,9 @@ async function createPgliteDatabase(config: AppConfig['db']): Promise<Database> 
     // קורה כששני עותקים של השרת פותחים את אותה תיקייה, או אחרי סגירה בכוח באמצע כתיבה.
     throw new Error(
       [
-        'בסיס הנתונים המקומי של הפיתוח לא נפתח.',
-        '1. ודאו שלא רץ עותק נוסף של השרת (טרמינל אחר עם npm run dev).',
-        `2. אם זה לא עוזר, מחקו את התיקייה ${config.pgliteDataDir} והריצו שוב. יש בה רק נתוני דמה.`,
+        'The local PGlite database could not be opened.',
+        '1. Check that another server instance is not using it (for example, another terminal running npm run dev).',
+        `2. If the problem persists, remove ${config.pgliteDataDir} and restart. It contains only local application data.`,
       ].join('\n'),
       { cause },
     );

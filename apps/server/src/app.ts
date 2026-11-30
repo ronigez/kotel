@@ -104,7 +104,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       return reply.code(statusCode).send(errorBody('VALIDATION_FAILED', 'הבקשה לא תקינה'));
     }
     // פרטי השגיאה נשמרים בלוג בלבד. המשתמש מקבל הודעה כללית בלי מידע פנימי.
-    request.log.error({ err: error }, 'שגיאה לא צפויה');
+    request.log.error({ err: error }, 'Unexpected server error');
     return reply.code(500).send(errorBody('INTERNAL_ERROR', 'משהו השתבש אצלנו. נסו שוב בעוד רגע'));
   });
 

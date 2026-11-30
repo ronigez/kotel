@@ -2,17 +2,11 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { z } from 'zod';
 
-/**
- * טעינת ההגדרות של סביבת ההרצה.
- *
- * כל מה שמשתנה בין הרשת האזרחית לרשת הסגורה מגיע ממשתני סביבה. הקוד וה-Image
- * זהים בשתי הסביבות. אם הגדרה חסרה או שגויה, המערכת עוצרת כבר בעלייה ומפרטת
- * את כל הבעיות, כדי שלא תרוץ עם ערך שגוי.
- */
+/** Load runtime settings, using safe defaults when optional environment values are absent. */
 
 export class ConfigError extends Error {
   constructor(public readonly problems: string[]) {
-    super(`הגדרות הסביבה שגויות:\n${problems.map((problem) => `  - ${problem}`).join('\n')}`);
+    super(`Invalid environment configuration:\n${problems.map((problem) => `  - ${problem}`).join('\n')}`);
     this.name = 'ConfigError';
   }
 }
@@ -22,7 +16,7 @@ export interface OidcConfig {
   clientId: string;
   clientSecret: string;
   scopes: string;
-  /** נתיב בתוך הטוקן שמכיל את הקבוצות או התפקידים, למשל groups או realm_access.roles. */
+  /** Claim path containing groups or roles, such as groups or realm_access.roles. */
   roleClaimPath: string;
   nameClaim: string;
   useUserinfo: boolean;
@@ -35,14 +29,14 @@ export interface AppConfig {
   http: {
     host: string;
     port: number;
-    /** הכתובת שבה המשתמשים רואים את המערכת. ממנה נגזרות כתובות ה-Redirect. */
+    /** Public application URL used to construct redirect URLs. */
     publicUrl: URL;
     trustProxy: boolean | number;
-    /** מספר בקשות מרבי לדקה מכתובת IP אחת. הגנה רחבה מפני הצפה. */
+    /** Maximum requests per minute from one IP address. */
     rateLimitMax: number;
-    /** מספר בקשות מרבי לדקה למשתמש מחובר אחד. */
+    /** Maximum requests per minute from one authenticated user. */
     userRateLimitMax: number;
-    /** תיקיית קובצי הממשק הבנויים. null בפיתוח, כש-Vite מגיש אותם. */
+    /** Built frontend directory. Null in development, where Vite serves it. */
     webDistDir: string | null;
   };
   log: { level: string };
@@ -57,8 +51,8 @@ export interface AppConfig {
     migrationsDir: string;
   };
   auth: {
-    mode: 'oidc' | 'dev';
-    /** קבוצות ארגוניות שחבריהן מקבלים הרשאת מנהל Flow. */
+    mode: 'oidc' | 'dev' | 'setup';
+    /** Organizational groups whose members receive Flow administrator access. */
     adminGroups: string[];
     oidc: OidcConfig | null;
   };
@@ -79,7 +73,7 @@ const rawSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   HOST: z.string().default('0.0.0.0'),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
-  PUBLIC_URL: z.url().default('http://localhost:3000'),
+  PUBLIC_URL: z.url().optional(),
   TRUST_PROXY: z.string().default('false'),
   RATE_LIMIT_MAX: z.coerce.number().int().min(10).default(3000),
   USER_RATE_LIMIT_MAX: z.coerce.number().int().min(10).default(300),
@@ -95,7 +89,7 @@ const rawSchema = z.object({
   RUN_MIGRATIONS_ON_START: booleanFlag.default(true),
   MIGRATIONS_DIR: optionalText,
 
-  AUTH_MODE: z.enum(['oidc', 'dev']).optional(),
+  AUTH_MODE: z.enum(['oidc', 'dev', 'setup']).optional(),
   ADMIN_GROUPS: z.string().default('flow-admins'),
   OIDC_ISSUER_URL: optionalText,
   OIDC_CLIENT_ID: optionalText,
@@ -111,7 +105,7 @@ const rawSchema = z.object({
   COOKIE_SECURE: booleanFlag.optional(),
 });
 
-/** משתנים שאפשר לספק גם כקובץ (Docker/Kubernetes secrets) דרך הסיומת ‎_FILE. */
+/** Secrets can also be supplied as files (Docker/Kubernetes secrets) with the _FILE suffix. */
 const SECRET_KEYS = ['DATABASE_URL', 'OIDC_CLIENT_SECRET'] as const;
 
 function resolveSecretFiles(env: NodeJS.ProcessEnv, problems: string[]): NodeJS.ProcessEnv {
@@ -122,7 +116,7 @@ function resolveSecretFiles(env: NodeJS.ProcessEnv, problems: string[]): NodeJS.
     try {
       resolved[key] = readFileSync(filePath, 'utf8').trim();
     } catch {
-      problems.push(`${key}_FILE מצביע על קובץ שאי אפשר לקרוא: ${filePath}`);
+      problems.push(`${key}_FILE points to an unreadable file: ${filePath}`);
     }
   }
   return resolved;
@@ -137,7 +131,7 @@ function parseTrustProxy(value: string, problems: string[]): boolean | number {
   if (value === 'false') return false;
   const hops = Number(value);
   if (Number.isInteger(hops) && hops >= 0) return hops;
-  problems.push('TRUST_PROXY צריך להיות true, false או מספר שרתי ה-Proxy שלפני האפליקציה');
+  problems.push('TRUST_PROXY must be true, false, or the number of proxy hops before the application');
   return false;
 }
 
@@ -154,40 +148,35 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const isProduction = raw.NODE_ENV === 'production';
   const cwd = process.cwd();
 
-  const dbDriver = raw.DB_DRIVER ?? (isProduction || raw.DATABASE_URL ? 'postgres' : 'pglite');
-  const authMode = raw.AUTH_MODE ?? (isProduction ? 'oidc' : 'dev');
-  const publicUrl = new URL(raw.PUBLIC_URL);
+  const dbDriver = raw.DATABASE_URL && raw.DB_DRIVER !== 'pglite' ? 'postgres' : 'pglite';
+  const hasOidcSettings = Boolean(raw.OIDC_ISSUER_URL || raw.OIDC_CLIENT_ID || raw.OIDC_CLIENT_SECRET);
+  let authMode = raw.AUTH_MODE ?? (hasOidcSettings ? 'oidc' : isProduction ? 'setup' : 'dev');
+  const publicUrl = new URL(raw.PUBLIC_URL ?? (isProduction ? 'https://localhost:3000' : 'http://localhost:3000'));
 
-  if (dbDriver === 'postgres' && !raw.DATABASE_URL) {
-    problems.push('DATABASE_URL חסר. זו כתובת החיבור ל-PostgreSQL');
+  if (dbDriver === 'pglite' && isProduction && raw.DB_DRIVER === 'pglite') {
+    problems.push('DB_DRIVER=pglite is for development only and cannot be explicitly enabled in production');
   }
-  if (dbDriver === 'pglite' && isProduction) {
-    problems.push('DB_DRIVER=pglite מיועד לפיתוח בלבד ואסור ב-production');
+  if (dbDriver === 'postgres' && raw.DB_SSL === 'verify-full' && !raw.DB_CA_CERT_PATH && !env.NODE_EXTRA_CA_CERTS) {
+    problems.push('DB_SSL=verify-full requires DB_CA_CERT_PATH or NODE_EXTRA_CA_CERTS');
   }
-  if (raw.DB_SSL === 'verify-full' && !raw.DB_CA_CERT_PATH && !env.NODE_EXTRA_CA_CERTS) {
-    problems.push('DB_SSL=verify-full דורש DB_CA_CERT_PATH או NODE_EXTRA_CA_CERTS עם תעודת ה-CA הארגונית');
-  }
-  if (raw.DB_CA_CERT_PATH && !existsSync(raw.DB_CA_CERT_PATH)) {
-    problems.push(`DB_CA_CERT_PATH מצביע על קובץ שלא קיים: ${raw.DB_CA_CERT_PATH}`);
+  if (dbDriver === 'postgres' && raw.DB_CA_CERT_PATH && !existsSync(raw.DB_CA_CERT_PATH)) {
+    problems.push(`DB_CA_CERT_PATH points to a file that does not exist: ${raw.DB_CA_CERT_PATH}`);
   }
 
   if (authMode === 'dev' && isProduction) {
-    problems.push('AUTH_MODE=dev מיועד לפיתוח בלבד ואסור ב-production. צריך AUTH_MODE=oidc');
+    problems.push('AUTH_MODE=dev is for development only and cannot be enabled in production');
   }
   let oidc: OidcConfig | null = null;
   if (authMode === 'oidc') {
-    if (!raw.OIDC_ISSUER_URL) problems.push('OIDC_ISSUER_URL חסר. זו כתובת ה-Realm ב-Keycloak');
-    if (!raw.OIDC_CLIENT_ID) problems.push('OIDC_CLIENT_ID חסר');
-    if (!raw.OIDC_CLIENT_SECRET) problems.push('OIDC_CLIENT_SECRET חסר (אפשר גם OIDC_CLIENT_SECRET_FILE)');
-    if (raw.OIDC_ISSUER_URL && !URL.canParse(raw.OIDC_ISSUER_URL)) {
-      problems.push('OIDC_ISSUER_URL אינו כתובת תקינה');
-    } else if (raw.OIDC_ISSUER_URL?.startsWith('http://') && !raw.OIDC_ALLOW_INSECURE_HTTP) {
-      problems.push('OIDC_ISSUER_URL משתמש ב-http. צריך https, או OIDC_ALLOW_INSECURE_HTTP=true בסביבת פיתוח');
-    }
-    if (raw.OIDC_ALLOW_INSECURE_HTTP && isProduction) {
-      problems.push('OIDC_ALLOW_INSECURE_HTTP אסור ב-production');
-    }
     if (raw.OIDC_ISSUER_URL && raw.OIDC_CLIENT_ID && raw.OIDC_CLIENT_SECRET) {
+      if (!URL.canParse(raw.OIDC_ISSUER_URL)) {
+        problems.push('OIDC_ISSUER_URL must be a valid URL');
+      } else if (raw.OIDC_ISSUER_URL.startsWith('http://') && !raw.OIDC_ALLOW_INSECURE_HTTP) {
+        problems.push('OIDC_ISSUER_URL uses HTTP; use HTTPS or set OIDC_ALLOW_INSECURE_HTTP=true for development');
+      }
+      if (raw.OIDC_ALLOW_INSECURE_HTTP && isProduction) {
+        problems.push('OIDC_ALLOW_INSECURE_HTTP cannot be enabled in production');
+      }
       oidc = {
         issuerUrl: raw.OIDC_ISSUER_URL,
         clientId: raw.OIDC_CLIENT_ID,
@@ -198,46 +187,45 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
         useUserinfo: raw.OIDC_USE_USERINFO,
         allowInsecureHttp: raw.OIDC_ALLOW_INSECURE_HTTP,
       };
+    } else {
+      authMode = 'setup';
     }
   }
 
-  const adminGroups = raw.ADMIN_GROUPS.split(',')
+  const configuredAdminGroups = raw.ADMIN_GROUPS.split(',')
     .map((group) => group.trim())
     .filter(Boolean);
-  if (adminGroups.length === 0) {
-    problems.push('ADMIN_GROUPS ריק. בלי קבוצת מנהלים לא יהיה אף מנהל Flow במערכת');
-  }
+  const adminGroups = configuredAdminGroups.length > 0 ? configuredAdminGroups : ['flow-admins'];
 
   const cookieSecure = raw.COOKIE_SECURE ?? publicUrl.protocol === 'https:';
   if (isProduction && !cookieSecure) {
-    problems.push('ב-production ה-Cookie חייב להיות Secure. צריך PUBLIC_URL עם https');
+    problems.push('Production cookies must be Secure; configure PUBLIC_URL with HTTPS');
   }
 
-  // נתיבים יחסיים מפורשים ביחס לתיקיית ההרצה והופכים למוחלטים, כדי שלא יהיו תלויים במי שקורא אותם.
+  // Resolve relative paths from the working directory.
   const migrationsDir = raw.MIGRATIONS_DIR
     ? resolve(cwd, raw.MIGRATIONS_DIR)
     : firstExistingDir([resolve(cwd, 'drizzle'), resolve(cwd, 'apps/server/drizzle')]);
   if (!migrationsDir || !existsSync(migrationsDir)) {
-    problems.push('תיקיית ה-Migrations לא נמצאה. אפשר להגדיר אותה ב-MIGRATIONS_DIR');
+    problems.push('Migration files were not found; configure MIGRATIONS_DIR');
   }
 
   const webDistDir = raw.WEB_DIST_DIR
     ? resolve(cwd, raw.WEB_DIST_DIR)
     : isProduction
-      ? firstExistingDir([resolve(cwd, 'web'), resolve(cwd, '../web/dist')])
+      ? firstExistingDir([resolve(cwd, 'web'), resolve(cwd, '../web/dist'), resolve(cwd, 'apps/web/dist')])
       : null;
   if (webDistDir && !existsSync(webDistDir)) {
-    problems.push(`WEB_DIST_DIR מצביע על תיקייה שלא קיימת: ${webDistDir}`);
-  }
-  if (isProduction && !webDistDir) {
-    problems.push('קובצי הממשק לא נמצאו. צריך להגדיר את WEB_DIST_DIR');
+    problems.push(`WEB_DIST_DIR points to a directory that does not exist: ${webDistDir}`);
   }
 
   const pgliteDataDir = raw.PGLITE_DATA_DIR
     ? raw.PGLITE_DATA_DIR.startsWith('memory://')
       ? raw.PGLITE_DATA_DIR
       : resolve(cwd, raw.PGLITE_DATA_DIR)
-    : resolve(cwd, '.data/pglite');
+    : isProduction && !raw.DATABASE_URL
+      ? 'memory://'
+      : resolve(cwd, '.data/pglite');
 
   const trustProxy = parseTrustProxy(raw.TRUST_PROXY, problems);
 

@@ -51,12 +51,27 @@ describe('loadConfig', () => {
     expect(problems.some((problem) => problem.includes('DB_DRIVER=pglite'))).toBe(true);
   });
 
-  it('מפרט את כל ההגדרות החסרות בבת אחת', () => {
-    const problems = problemsOf({ NODE_ENV: 'production', MIGRATIONS_DIR, PUBLIC_URL: 'https://kotel.example.internal' });
-    expect(problems.some((problem) => problem.includes('DATABASE_URL'))).toBe(true);
-    expect(problems.some((problem) => problem.includes('OIDC_ISSUER_URL'))).toBe(true);
-    expect(problems.some((problem) => problem.includes('OIDC_CLIENT_ID'))).toBe(true);
-    expect(problems.some((problem) => problem.includes('OIDC_CLIENT_SECRET'))).toBe(true);
+  it('starts in safe setup mode when production integrations are not configured', () => {
+    const config = loadConfig({
+      NODE_ENV: 'production',
+      MIGRATIONS_DIR,
+      WEB_DIST_DIR: MIGRATIONS_DIR,
+      PUBLIC_URL: 'https://kotel.example.internal',
+    });
+    expect(config.db.driver).toBe('pglite');
+    expect(config.db.pgliteDataDir).toBe('memory://');
+    expect(config.auth.mode).toBe('setup');
+    expect(config.auth.oidc).toBeNull();
+  });
+
+  it('does not require every OIDC value when OIDC mode is selected', () => {
+    const config = loadConfig({
+      ...BASE_TEST_ENV,
+      AUTH_MODE: 'oidc',
+      OIDC_ISSUER_URL: 'https://sso.example.internal/realms/org',
+    });
+    expect(config.auth.mode).toBe('setup');
+    expect(config.auth.oidc).toBeNull();
   });
 
   it('דורש HTTPS ב-production, גם למערכת וגם לספק ההזדהות', () => {
@@ -66,7 +81,7 @@ describe('loadConfig', () => {
       OIDC_ISSUER_URL: 'http://sso.example.internal/realms/org',
     });
     expect(problems.some((problem) => problem.includes('Secure'))).toBe(true);
-    expect(problems.some((problem) => problem.includes('OIDC_ISSUER_URL משתמש ב-http'))).toBe(true);
+    expect(problems.some((problem) => problem.includes('OIDC_ISSUER_URL uses HTTP'))).toBe(true);
   });
 
   it('קורא סודות מקובץ דרך הסיומת ‎_FILE', () => {

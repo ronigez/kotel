@@ -54,8 +54,8 @@ export function acquireDevDatabaseLock(dataDir: string): () => void {
       if (isProcessAlive(ownerPid)) {
         throw new Error(
           [
-            `שרת אחר (תהליך ${ownerPid}) כבר משתמש בבסיס הנתונים המקומי של הפיתוח.`,
-            'אפשר להריץ רק עותק אחד של השרת. סגרו את הטרמינל השני, או השתמשו בעותק שכבר רץ.',
+            `Another server process (${ownerPid}) is already using the local development database.`,
+            'Only one server instance can use this database. Stop the other process or use the instance that is already running.',
           ].join('\n'),
           { cause: error },
         );
@@ -64,5 +64,5 @@ export function acquireDevDatabaseLock(dataDir: string): () => void {
       rmSync(lockPath, { force: true });
     }
   }
-  throw new Error('לא הצלחתי לנעול את בסיס הנתונים המקומי של הפיתוח. נסו להריץ שוב.');
+  throw new Error('Could not lock the local development database. Try starting the server again.');
 }

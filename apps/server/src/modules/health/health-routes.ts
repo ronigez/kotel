@@ -15,7 +15,7 @@ export function registerHealthRoutes(app: FastifyInstance, deps: { database: Dat
       await deps.database.ping();
       return { status: 'ok' };
     } catch (error) {
-      request.log.error({ err: error }, 'בסיס הנתונים לא זמין');
+      request.log.error({ err: error }, 'Database is unavailable');
       return reply.code(503).send({ status: 'unavailable' });
     }
   });

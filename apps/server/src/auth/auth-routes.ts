@@ -21,13 +21,20 @@ export function registerAuthRoutes(
   const sessionCookie = sessionCookieName(secure);
 
   app.get('/api/auth/config', { config: { access: 'public' } }, async (): Promise<AuthConfigDto> => {
-    return { mode: provider.kind, devPersonas: provider.listPersonas?.() ?? [] };
+    return {
+      mode: config.auth.mode,
+      devPersonas: config.auth.mode === 'dev' ? provider.listPersonas?.() ?? [] : [],
+      temporaryStorage: config.db.driver === 'pglite' && config.db.pgliteDataDir.startsWith('memory://'),
+    };
   });
 
   app.get(
     '/api/auth/login',
     { config: { access: 'public', rateLimit: AUTH_RATE_LIMIT } },
     async (request, reply) => {
+      if (config.auth.mode === 'setup') {
+        return reply.redirect('/login?error=setup_required');
+      }
       const query = loginQuerySchema.safeParse(request.query);
       try {
         const { attemptId, redirectUrl } = await authService.beginLogin(query.success ? query.data.returnTo : '/');
@@ -41,7 +48,7 @@ export function registerAuthRoutes(
         });
         return await reply.redirect(redirectUrl);
       } catch (error) {
-        request.log.error({ err: error }, 'תחילת ההתחברות נכשלה');
+        request.log.error({ err: error }, 'Login initiation failed');
         return reply.redirect('/login?error=provider_unavailable');
       }
     },
@@ -70,7 +77,7 @@ export function registerAuthRoutes(
       } catch (error) {
         const code = error instanceof AppError && error.code === 'ACCOUNT_DISABLED' ? 'account_disabled' : 'login_failed';
         if (!(error instanceof AppError)) {
-          request.log.error({ err: error }, 'השלמת ההתחברות נכשלה');
+          request.log.error({ err: error }, 'Login callback failed');
         }
         return reply.redirect(`/login?error=${code}`);
       }

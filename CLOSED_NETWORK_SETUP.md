@@ -119,9 +119,9 @@ CREATE DATABASE kotel OWNER kotel_app;
 | **למה** | כאן מוגדר כל מה שמשתנה בין הסביבות |
 | **מי** | גורם התשתיות |
 | **מה צריך** | הפרטים מסעיפים 2.2 עד 2.5 |
-| **איך מוודאים** | האפליקציה עולה. אם משהו חסר, היא עוצרת ומדפיסה רשימה של מה שחסר |
+| **איך מוודאים** | האפליקציה עולה. בלי PostgreSQL או OIDC היא מציגה הודעת הגדרה נדרשת; נתוני PGlite זמניים |
 
-מעתיקים את `.env.example` ל-`.env` וממלאים. משתני החובה:
+קובץ `.env` הוא אופציונלי. כדי להפעיל התחברות ארגונית ואחסון קבוע, מגדירים:
 
 | משתנה | מה להזין |
 |---|---|
@@ -163,7 +163,7 @@ CREATE DATABASE kotel OWNER kotel_app;
 **Docker Compose:**
 
 ```bash
-docker compose -f compose.yaml --env-file .env up -d
+docker compose -f compose.yaml up -d
 ```
 
 **Kubernetes/OpenShift:** Helm Chart יסופק לקראת הפיילוט. ההגדרות העיקריות: `RUN_MIGRATIONS_ON_START=false` באפליקציה, ו-Job שמריץ `node dist/db/migrate-cli.js` לפני העלייה. Probes: liveness ב-`/api/health/live`, readiness ב-`/api/health/ready`.
@@ -186,10 +186,10 @@ docker compose -f compose.yaml --env-file .env up -d
 
 | תסמין | סיבה אפשרית | מה לעשות |
 |---|---|---|
-| הקונטיינר נעצר מיד עם "הגדרות הסביבה שגויות" | משתנה חסר או שגוי | ההודעה מפרטת בדיוק מה. מתקנים ב-`.env` |
+| אין אפשרות להתחבר ומסך הכניסה מציג שהמערכת לא הוגדרה | חסרים פרטי OIDC | מגדירים `OIDC_ISSUER_URL`, `OIDC_CLIENT_ID` ו-`OIDC_CLIENT_SECRET` |
+| `/api/health/ready` מחזיר 503 | אין חיבור לבסיס הנתונים | מגדירים `DATABASE_URL`, ובודקים Firewall ותעודה |
 | "מערכת ההזדהות הארגונית לא זמינה" במסך הכניסה | הקונטיינר לא מגיע ל-Keycloak, או שתעודת ה-CA חסרה | בודקים Firewall, `OIDC_ISSUER_URL` ו-`NODE_EXTRA_CA_CERTS` |
 | Keycloak מציג "Invalid redirect URI" | הכתובת ב-Client לא תואמת ל-`PUBLIC_URL` | מעדכנים את Valid redirect URIs לפי סעיף 2.3 |
 | "ההתחברות לא הצליחה" אחרי חזרה מ-Keycloak | Client Secret שגוי, או שעון השרת לא מסונכרן | בודקים את הסוד ואת סנכרון השעון (NTP) |
 | מנהל לא רואה את "ניהול" | הקבוצות לא מגיעות בטוקן, או שהשם שונה | בודקים את ה-Mapper מסעיף 2.4 ואת `ADMIN_GROUPS` |
-| `/api/health/ready` מחזיר 503 | אין חיבור ל-PostgreSQL | בודקים `DATABASE_URL`, Firewall ותעודה |
 | מתנתקים מיד אחרי התחברות | המערכת נפתחת ב-http, או שה-Proxy לא מעביר `X-Forwarded-Proto` | מוודאים https ו-`TRUST_PROXY` |

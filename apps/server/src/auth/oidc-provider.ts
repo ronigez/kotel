@@ -69,7 +69,7 @@ export class OidcAuthProvider implements AuthProvider {
 
     const idClaims = tokens.claims();
     if (!idClaims) {
-      throw new Error('ספק ההזדהות לא החזיר ID Token');
+      throw new Error('The identity provider did not return an ID token');
     }
     let claims: Record<string, unknown> = { ...idClaims };
     if (this.options.useUserinfo) {

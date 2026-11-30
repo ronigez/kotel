@@ -40,6 +40,20 @@ describe('גישה בלי התחברות', () => {
     const config = (await client.get('/api/auth/config')).json<AuthConfigDto>();
     expect(config.mode).toBe('dev');
     expect(config.devPersonas.map((persona) => persona.id)).toContain('noa');
+    expect(config.temporaryStorage).toBe(true);
+  });
+
+  it('disables sign-in and reports setup status when auth is not configured', async () => {
+    const setupApp = await createTestApp({ env: { AUTH_MODE: 'setup' } });
+    try {
+      const setupClient = new TestClient(setupApp.app);
+      const config = (await setupClient.get('/api/auth/config')).json<AuthConfigDto>();
+      expect(config.mode).toBe('setup');
+      expect(config.devPersonas).toEqual([]);
+      expect((await setupClient.get('/api/auth/login')).headers.location).toBe('/login?error=setup_required');
+    } finally {
+      await setupApp.close();
+    }
   });
 
   it('מחזיר כותרות אבטחה, כולל CSP בלי מקורות חיצוניים', async () => {
