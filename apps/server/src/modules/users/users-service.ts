@@ -27,6 +27,8 @@ export interface LoginUpsertResult {
   previousRole: Role | null;
 }
 
+const ADMIN_BOOTSTRAP_LOCK = 7_461_001;
+
 export class UsersService {
   constructor(
     private readonly db: Db,
@@ -47,32 +49,60 @@ export class UsersService {
    * יוצר או מעדכן משתמש לפי הזהות שהגיעה מספק ההזדהות.
    * השם הארגוני והתפקיד מתעדכנים בכל התחברות. הכינוי והאווטאר נשארים של המשתמש.
    */
-  async upsertFromIdentity(identity: AuthenticatedIdentity, role: Role, now: Date): Promise<LoginUpsertResult> {
-    const existing = await this.db.select().from(users).where(eq(users.idpSubject, identity.subject)).limit(1);
-    const previous = existing[0] ?? null;
+  async upsertFromIdentity(
+    identity: AuthenticatedIdentity,
+    idpRole: Role,
+    now: Date,
+    bootstrapFirstAdmin = false,
+  ): Promise<LoginUpsertResult> {
+    // טרנזקציה עם נעילה: שני משתמשים שנכנסים באותה שנייה לא יהפכו שניהם למנהל ראשון.
+    return this.db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(${ADMIN_BOOTSTRAP_LOCK})`);
+      const existing = await tx.select().from(users).where(eq(users.idpSubject, identity.subject)).limit(1);
+      const previous = existing[0] ?? null;
 
-    const rows = await this.db
-      .insert(users)
-      .values({
-        idpSubject: identity.subject,
-        realName: identity.displayName,
-        email: identity.email,
-        role,
-        lastLoginAt: now,
-      })
-      .onConflictDoUpdate({
-        target: users.idpSubject,
-        set: {
+      let role: Role;
+      let managed = previous?.roleManagedInApp ?? false;
+      if (previous && previous.roleManagedInApp) {
+        role = previous.role;
+      } else if (idpRole === 'admin') {
+        role = 'admin';
+      } else {
+        role = 'user';
+      }
+      if (bootstrapFirstAdmin && role !== 'admin') {
+        const anyAdmin = await tx.select({ id: users.id }).from(users).where(eq(users.role, 'admin')).limit(1);
+        if (anyAdmin.length === 0) {
+          role = 'admin';
+          managed = true;
+        }
+      }
+
+      const rows = await tx
+        .insert(users)
+        .values({
+          idpSubject: identity.subject,
           realName: identity.displayName,
           email: identity.email,
           role,
+          roleManagedInApp: managed,
           lastLoginAt: now,
-          updatedAt: now,
-        },
-      })
-      .returning();
+        })
+        .onConflictDoUpdate({
+          target: users.idpSubject,
+          set: {
+            realName: identity.displayName,
+            email: identity.email,
+            role,
+            roleManagedInApp: managed,
+            lastLoginAt: now,
+            updatedAt: now,
+          },
+        })
+        .returning();
 
-    return { user: rows[0]!, created: previous === null, previousRole: previous?.role ?? null };
+      return { user: rows[0]!, created: previous === null, previousRole: previous?.role ?? null };
+    });
   }
 
   async updateProfile(userId: string, input: UpdateProfileInput): Promise<UserRow> {

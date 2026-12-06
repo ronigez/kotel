@@ -26,6 +26,8 @@ const ACTION_LABELS: Record<string, string> = {
   'update.edited': 'עריכת עדכון',
   'update.deleted': 'מחיקת עדכון',
   'user.updated': 'עדכון משתמש',
+  'user.role_changed': 'שינוי תפקיד על ידי מנהל',
+  'inquiry.official_answer': 'תשובה רשמית לפנייה',
   'points.adjusted': 'תיקון ניקוד',
   'points.rules_updated': 'שינוי כללי ניקוד',
   'ranks.updated': 'שינוי דרגות',
@@ -41,7 +43,9 @@ function describeDetails(entry: AuditEntryDto): string {
     case 'auth.login':
       return details.firstLogin ? 'התחברות ראשונה' : '';
     case 'auth.role_changed':
-      return `מ-${String(details.from)} ל-${String(details.to)}`;
+      return `${details.source === 'first_admin' ? 'מנהל ראשון: ' : ''}מ-${String(details.from)} ל-${String(details.to)}`;
+    case 'user.role_changed':
+      return details.role === 'admin' ? 'מונה למנהל' : 'הוסר מניהול';
     case 'profile.updated':
       return [details.nicknameChanged ? 'כינוי' : null, details.avatarChanged ? 'אווטאר' : null]
         .filter(Boolean)

@@ -38,6 +38,11 @@ export const users = pgTable(
     nickname: text('nickname'),
     avatarKey: text('avatar_key'),
     role: userRole('role').notNull().default('user'),
+    /**
+     * true אחרי שהתפקיד נקבע ידנית באפליקציה (או למנהל הראשון).
+     * מאותו רגע Keycloak כבר לא דורס את התפקיד בהתחברות.
+     */
+    roleManagedInApp: boolean('role_managed_in_app').notNull().default(false),
     /** הדרגה הגבוהה ביותר שהמשתמש השיג. דרגה שהושגה לא יורדת. */
     highestRankLevel: integer('highest_rank_level').notNull().default(1),
     isActive: boolean('is_active').notNull().default(true),
@@ -299,6 +304,8 @@ export const inquiries = pgTable(
     cubeName: text('cube_name').notNull().default(''),
     /** רלוונטי לדיווחי תקלות: מנהל אישר שהתקלה אמיתית. */
     bugVerified: boolean('bug_verified').notNull().default(false),
+    /** התגובה שמנהל סימן כתשובה הרשמית של צוות Flow. */
+    officialAnswerId: integer('official_answer_id'),
     commentCount: integer('comment_count').notNull().default(0),
     lastActivityAt: timestamptz('last_activity_at').notNull().defaultNow(),
     deletedAt: timestamptz('deleted_at'),

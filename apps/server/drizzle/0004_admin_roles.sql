@@ -1,0 +1,1 @@
+ALTER TABLE "users" ADD COLUMN "role_managed_in_app" boolean DEFAULT false NOT NULL;

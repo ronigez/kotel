@@ -45,6 +45,8 @@ interface Thread {
   canComment: boolean;
   /** פנייה פתוחה. תגובה של צוות Flow מעבירה אותה ל"נענתה". */
   isOpenInquiry: boolean;
+  inquiryStatus: 'open' | 'answered' | 'closed' | null;
+  officialAnswerId: number | null;
 }
 
 export class CommentsService {
@@ -76,6 +78,8 @@ export class CommentsService {
         isPrivate: false,
         canComment: request.mergedIntoId === null,
         isOpenInquiry: false,
+        inquiryStatus: null,
+        officialAnswerId: null,
       };
     }
     const rows = await executor
@@ -94,20 +98,24 @@ export class CommentsService {
       isPrivate: inquiry.visibility === 'private',
       canComment: inquiry.status !== 'closed' || viewer.role === 'admin',
       isOpenInquiry: inquiry.status === 'open',
+      inquiryStatus: inquiry.status,
+      officialAnswerId: inquiry.officialAnswerId,
     };
   }
 
   async list(viewer: Viewer, type: CommentTarget, id: number): Promise<CommentDto[]> {
-    await this.resolveThread(this.db, viewer, type, id);
+    const thread = await this.resolveThread(this.db, viewer, type, id);
     const rows = await this.db
       .select()
       .from(comments)
       .where(and(eq(comments.targetType, type), eq(comments.targetId, id), isNull(comments.deletedAt)))
       .orderBy(asc(comments.id));
-    return this.toDtos(viewer, rows);
+    return this.toDtos(viewer, rows, thread.officialAnswerId);
   }
 
-  async create(viewer: Viewer, type: CommentTarget, id: number, body: string): Promise<CommentCreatedDto> {
+  async create(viewer: Viewer, type: CommentTarget, id: number, body: string, official = false): Promise<CommentCreatedDto> {
+    if (official && viewer.role !== 'admin') throw errors.forbidden();
+    if (official && type !== 'inquiry') throw errors.conflict('תשובה רשמית אפשרית רק בפנייה');
     const now = this.now();
     const result = await this.db.transaction(async (tx) => {
       const thread = await this.resolveThread(tx, viewer, type, id);
@@ -131,7 +139,17 @@ export class CommentsService {
       }
 
       const isTeamReply = viewer.role === 'admin';
-      if (type === 'inquiry' && isTeamReply && thread.isOpenInquiry && thread.ownerId !== viewer.id) {
+      if (official) {
+        // תשובה רשמית מסמנת את הפנייה כ"נענתה", אלא אם המנהל סגר אותה.
+        await tx
+          .update(inquiries)
+          .set({ officialAnswerId: comment.id, ...(thread.inquiryStatus === 'closed' ? {} : { status: 'answered' as const }), updatedAt: now })
+          .where(eq(inquiries.id, id));
+        await this.audit.record(
+          { action: 'inquiry.official_answer', actor: viewer, targetType: 'inquiry', targetId: String(id), details: { commentId: comment.id }, ip: null },
+          tx,
+        );
+      } else if (type === 'inquiry' && isTeamReply && thread.isOpenInquiry && thread.ownerId !== viewer.id) {
         await tx.update(inquiries).set({ status: 'answered', updatedAt: now }).where(eq(inquiries.id, id));
       }
 
@@ -154,10 +172,10 @@ export class CommentsService {
       );
 
       await this.gamification.afterActivity(tx, viewer.id, now);
-      return { comment, pointsAwarded };
+      return { comment, pointsAwarded, officialAnswerId: official ? comment.id : thread.officialAnswerId };
     });
 
-    const [dto] = await this.toDtos(viewer, [result.comment]);
+    const [dto] = await this.toDtos(viewer, [result.comment], result.officialAnswerId);
     return { comment: dto!, pointsAwarded: result.pointsAwarded };
   }
 
@@ -279,9 +297,9 @@ export class CommentsService {
           await this.gamification.afterActivity(tx, comment.authorId, now);
         }
       }
-      return this.requireComment(tx, commentId);
+      return { row: await this.requireComment(tx, commentId), officialAnswerId: thread.officialAnswerId };
     });
-    const [dto] = await this.toDtos(viewer, [updated]);
+    const [dto] = await this.toDtos(viewer, [updated.row], updated.officialAnswerId);
     return dto!;
   }
 
@@ -313,6 +331,13 @@ export class CommentsService {
     const type = comment.targetType as CommentTarget;
     await this.recount(executor, type, comment.targetId, now);
     await this.points.revokeAllForTarget(executor, 'comment', comment.id, reason, now);
+    // תגובה שנמחקה או הוסתרה לא יכולה להישאר התשובה הרשמית.
+    if (type === 'inquiry') {
+      await executor
+        .update(inquiries)
+        .set({ officialAnswerId: null })
+        .where(and(eq(inquiries.id, comment.targetId), eq(inquiries.officialAnswerId, comment.id)));
+    }
 
     // נקודות ההשתתפות נשארות רק אם לכותב נשארה תגובה גלויה אחרת באותו דיון.
     const remaining = await executor
@@ -361,7 +386,7 @@ export class CommentsService {
     return rows[0];
   }
 
-  private async toDtos(viewer: Viewer, rows: CommentRow[]): Promise<CommentDto[]> {
+  private async toDtos(viewer: Viewer, rows: CommentRow[], officialAnswerId: number | null = null): Promise<CommentDto[]> {
     if (rows.length === 0) return [];
     const isAdmin = viewer.role === 'admin';
     const [cards, mine] = await Promise.all([
@@ -401,6 +426,7 @@ export class CommentsService {
         editedByAdmin: row.editedByAdmin,
         isHidden: row.isHidden,
         canDelete: isMine || isAdmin,
+        isOfficialAnswer: row.id === officialAnswerId && !row.isHidden,
       };
     });
   }

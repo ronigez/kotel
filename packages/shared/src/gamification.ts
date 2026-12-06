@@ -206,6 +206,8 @@ export interface AdminUserDto {
 export const adminUserUpdateSchema = z.object({
   isActive: z.boolean().optional(),
   excludedFromLeaderboard: z.boolean().optional(),
+  /** מינוי או הסרת מנהל מתוך האפליקציה. */
+  role: z.enum(['user', 'admin']).optional(),
   /** מאפס את הכינוי. המשתמש יתבקש לבחור כינוי חדש בכניסה הבאה. */
   resetNickname: z.literal(true).optional(),
 });

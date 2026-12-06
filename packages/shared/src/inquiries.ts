@@ -94,6 +94,8 @@ export const inquiryListQuerySchema = z.object({
     .enum(['1', 'true'])
     .optional()
     .transform((value) => value !== undefined),
+  /** awaiting: שאלות והצעות שעוד אין להן תשובה רשמית ולא נסגרו. answered: יש להן תשובה רשמית. */
+  answer: z.enum(['awaiting', 'answered']).optional(),
   limit: z.coerce.number().int().min(1).max(50).default(20),
 });
 
@@ -102,6 +104,8 @@ export const inquiryAdminUpdateSchema = z.object({
   status: z.enum(INQUIRY_STATUSES).optional(),
   bugStatus: z.enum(BUG_STATUSES).optional(),
   bugVerified: z.boolean().optional(),
+  /** התגובה שמסומנת כתשובה הרשמית של צוות Flow. null מבטל את הסימון. */
+  officialAnswerId: z.number().int().positive().nullable().optional(),
 });
 export type InquiryAdminUpdate = z.infer<typeof inquiryAdminUpdateSchema>;
 
@@ -130,6 +134,8 @@ export interface InquirySummaryDto {
   weeklyComments: number;
   isHot: boolean;
   isMine: boolean;
+  /** יש לפנייה תשובה רשמית של צוות Flow. */
+  hasOfficialAnswer: boolean;
   createdAt: string;
   lastActivityAt: string;
   /** פותח הפנייה. בדיווח על תקלה הוא מוסתר ממשתמשים רגילים, גם אחרי חשיפה לציבור. */
@@ -181,7 +187,11 @@ export interface InquiryDetailDto extends InquirySummaryDto {
 export const COMMENT_TARGETS = ['request', 'inquiry'] as const;
 export type CommentTarget = (typeof COMMENT_TARGETS)[number];
 
-export const commentInputSchema = z.object({ body: text('תגובה', 2, 2000) });
+export const commentInputSchema = z.object({
+  body: text('תגובה', 2, 2000),
+  /** מנהל בלבד, בפנייה: לפרסם את התגובה כתשובה הרשמית של צוות Flow. */
+  official: z.boolean().optional(),
+});
 
 export const commentTargetParamsSchema = z.object({
   targetType: z.enum(COMMENT_TARGETS),
@@ -208,6 +218,8 @@ export interface CommentDto {
   /** תגובה שמנהל הסתיר. משתמשים רגילים רואים רק שהיא הוסתרה, בלי התוכן. */
   isHidden: boolean;
   canDelete: boolean;
+  /** התשובה הרשמית של צוות Flow לפנייה. מוצגת ראשונה ומודגשת. */
+  isOfficialAnswer: boolean;
 }
 
 export interface CommentCreatedDto {

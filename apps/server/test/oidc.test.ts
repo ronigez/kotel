@@ -22,6 +22,7 @@ beforeEach(async () => {
       OIDC_CLIENT_SECRET: idp.clientSecret,
       OIDC_ALLOW_INSECURE_HTTP: 'true',
       ADMIN_GROUPS: 'flow-admins',
+      BOOTSTRAP_FIRST_ADMIN: 'false',
     },
   });
   client = new TestClient(ctx.app);
@@ -149,5 +150,59 @@ describe('התחברות OIDC', () => {
       await fresh.close();
       idp = await startFakeIdp();
     }
+  });
+});
+
+describe('מנהל ראשון (BOOTSTRAP_FIRST_ADMIN)', () => {
+  let bootCtx: TestApp;
+
+  beforeEach(async () => {
+    bootCtx = await createTestApp({
+      env: {
+        AUTH_MODE: 'oidc',
+        OIDC_ISSUER_URL: idp.issuer,
+        OIDC_CLIENT_ID: idp.clientId,
+        OIDC_CLIENT_SECRET: idp.clientSecret,
+        OIDC_ALLOW_INSECURE_HTTP: 'true',
+        ADMIN_GROUPS: 'flow-admins',
+      },
+    });
+  });
+  afterEach(async () => {
+    await bootCtx.close();
+  });
+
+  async function loginAs(sub: string, name: string, groups: string[]): Promise<TestClient> {
+    const browser = new TestClient(bootCtx.app);
+    const authUrl = await startLogin(browser);
+    const code = idp.issueCode(authUrl.href, { sub, name, groups });
+    await browser.get(`/api/auth/callback?code=${code}&state=${authUrl.searchParams.get('state')}`);
+    return browser;
+  }
+
+  it('המשתמש הראשון הופך למנהל, והבא אחריו משתמש רגיל', async () => {
+    const first = await loginAs('kc-first', 'הראשונה', ['/everyone']);
+    expect((await first.me()).role).toBe('admin');
+    const second = await loginAs('kc-second', 'השני', ['/everyone']);
+    expect((await second.me()).role).toBe('user');
+
+    // המנהל הראשון נשאר מנהל גם בהתחברות הבאה, אף שאינו בקבוצה ב-Keycloak.
+    const again = await loginAs('kc-first', 'הראשונה', ['/everyone']);
+    expect((await again.me()).role).toBe('admin');
+
+    const audit = (await again.get('/api/admin/audit')).json<{ items: { action: string; details: Record<string, unknown> | null }[] }>();
+    expect(audit.items.some((item) => item.action === 'auth.role_changed' && item.details?.source === 'first_admin')).toBe(true);
+  });
+
+  it('מינוי מהאפליקציה גובר על Keycloak בהתחברות הבאה', async () => {
+    const admin = await loginAs('kc-admin', 'מנהלת', ['/everyone']);
+    const groupAdmin = await loginAs('kc-group', 'מהקבוצה', ['/flow-admins']);
+    expect((await groupAdmin.me()).role).toBe('admin');
+
+    const id = (await groupAdmin.me()).id;
+    expect((await admin.me()).role).toBe('admin');
+    expect((await admin.request({ method: 'PATCH', url: `/api/admin/users/${id}`, payload: { role: 'user' } })).statusCode).toBe(204);
+    const relogin = await loginAs('kc-group', 'מהקבוצה', ['/flow-admins']);
+    expect((await relogin.me()).role).toBe('user');
   });
 });

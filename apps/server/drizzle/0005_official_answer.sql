@@ -1,0 +1,1 @@
+ALTER TABLE "inquiries" ADD COLUMN "official_answer_id" integer;

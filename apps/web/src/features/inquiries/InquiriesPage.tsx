@@ -40,6 +40,9 @@ export function InquiryBadges({ inquiry }: { inquiry: InquirySummaryDto }) {
       {inquiry.bugVerified ? (
         <span className="shrink-0 rounded-full bg-leaf px-2.5 py-0.5 text-sm font-semibold text-white">תקלה מאומתת</span>
       ) : null}
+      {inquiry.hasOfficialAnswer ? (
+        <span className="shrink-0 rounded-full bg-primary-soft px-2.5 py-0.5 text-sm font-semibold text-primary-strong">✓ יש תשובה רשמית</span>
+      ) : null}
       {inquiry.isHot ? (
         <span className="shrink-0 rounded-full bg-coral px-2.5 py-0.5 text-sm font-semibold text-white">דיון חם</span>
       ) : null}

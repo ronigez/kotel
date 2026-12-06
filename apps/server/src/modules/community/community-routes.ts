@@ -117,8 +117,8 @@ export function registerCommunityApiRoutes(app: FastifyInstance, deps: Community
 
   app.post('/api/comments/:targetType/:targetId', async (request, reply) => {
     const { targetType, targetId } = commentTargetParamsSchema.parse(request.params);
-    const { body } = commentInputSchema.parse(request.body);
-    return reply.code(201).send(await comments.create(viewerOf(request), targetType, targetId, body));
+    const { body, official } = commentInputSchema.parse(request.body);
+    return reply.code(201).send(await comments.create(viewerOf(request), targetType, targetId, body, official ?? false));
   });
 
   app.delete('/api/comments/:id', async (request, reply) => {

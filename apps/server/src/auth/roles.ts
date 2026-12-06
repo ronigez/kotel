@@ -7,8 +7,8 @@ export function normalizeGroup(group: string): string {
 
 /**
  * קובע את התפקיד במערכת לפי הקבוצות הארגוניות.
- * התפקיד מחושב מחדש בכל התחברות, כך שהסרה מקבוצת המנהלים ב-Keycloak
- * מבטלת את הרשאת הניהול בהתחברות הבאה.
+ * התוצאה חלה רק על משתמש שהתפקיד שלו לא נקבע ידנית באפליקציה
+ * (ראו roleManagedInApp ב-UsersService.upsertFromIdentity).
  */
 export function resolveRole(groups: readonly string[], adminGroups: readonly string[]): Role {
   const admins = new Set(adminGroups.map(normalizeGroup));

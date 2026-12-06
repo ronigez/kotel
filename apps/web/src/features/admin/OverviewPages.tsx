@@ -371,7 +371,7 @@ export function UsersPage() {
     queryFn: () => api.get<AdminUserDto[]>(`/api/admin/users${q ? `?q=${encodeURIComponent(q)}` : ''}`),
   });
   const update = useMutation({
-    mutationFn: ({ id, change }: { id: string; change: Record<string, boolean> }) => api.patch<void>(`/api/admin/users/${id}`, change),
+    mutationFn: ({ id, change }: { id: string; change: Record<string, boolean | string> }) => api.patch<void>(`/api/admin/users/${id}`, change),
     onSuccess: () => {
       toast.success('המשתמש עודכן');
       void queryClient.invalidateQueries({ queryKey: ['admin', 'users'] });
@@ -383,7 +383,7 @@ export function UsersPage() {
     <div className="flex flex-col gap-6">
       <div>
         <h1 className="text-3xl font-extrabold">משתמשים</h1>
-        <p className="mt-1 max-w-[65ch] text-ink-soft">התפקיד (משתמש או מנהל) נקבע לפי הקבוצה הארגונית ב-Keycloak ומתעדכן בכל התחברות.</p>
+        <p className="mt-1 max-w-[65ch] text-ink-soft">אפשר למנות כל משתמש שהתחבר למערכת למנהל, ולהסיר הרשאת ניהול. מנהל שמונה כאן נשאר מנהל גם אם אינו בקבוצה ב-Keycloak. משתמש בקבוצת המנהלים שטרם שונה ידנית ימונה למנהל בהתחברות.</p>
       </div>
       <div>
         <label htmlFor="user-search" className="sr-only">
@@ -431,6 +431,20 @@ export function UsersPage() {
                   איפוס כינוי
                 </button>
               ) : null}
+              {user.id === me.id ? null : (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={update.isPending}
+                  onClick={() => {
+                    const making = user.role !== 'admin';
+                    const text = making ? `למנות את ${user.realName} למנהל? תהיה לו גישה מלאה לאזור הניהול.` : `להסיר את ${user.realName} מניהול?`;
+                    if (window.confirm(text)) update.mutate({ id: user.id, change: { role: making ? 'admin' : 'user' } });
+                  }}
+                >
+                  {user.role === 'admin' ? 'הסרה מניהול' : 'מינוי למנהל'}
+                </button>
+              )}
               {user.id === me.id ? null : (
                 <button
                   type="button"

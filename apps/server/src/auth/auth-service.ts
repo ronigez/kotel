@@ -113,7 +113,7 @@ export class AuthService {
     }
 
     const role = resolveRole(identity.groups, this.config.auth.adminGroups);
-    const { user, created, previousRole } = await this.usersService.upsertFromIdentity(identity, role, now);
+    const { user, created, previousRole } = await this.usersService.upsertFromIdentity(identity, role, now, this.config.auth.bootstrapFirstAdmin);
 
     if (!user.isActive) {
       await this.audit.record({
@@ -139,13 +139,14 @@ export class AuthService {
       details: { provider: this.provider.kind, firstLogin: created },
       ip: meta.ip,
     });
-    if (previousRole !== null && previousRole !== user.role) {
+    const becameFirstAdmin = user.roleManagedInApp && user.role === 'admin' && previousRole !== 'admin';
+    if (becameFirstAdmin || (previousRole !== null && previousRole !== user.role)) {
       await this.audit.record({
         action: 'auth.role_changed',
         actor: { id: user.id, role: user.role },
         targetType: 'user',
         targetId: user.id,
-        details: { from: previousRole, to: user.role, source: 'identity_provider' },
+        details: { from: previousRole, to: user.role, source: becameFirstAdmin ? 'first_admin' : 'identity_provider' },
         ip: meta.ip,
       });
     }

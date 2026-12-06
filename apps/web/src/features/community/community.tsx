@@ -90,6 +90,8 @@ function describe(payload: NotificationPayload): NotificationText {
         text: `הפנייה שלך "${payload.title}" ${INQUIRY_CHANGE_TEXT[payload.change]}`,
         link: payload.change === 'removed' ? undefined : `/inquiries/${payload.inquiryId}`,
       };
+    case 'official_answer':
+      return { text: `צוות Flow בחר בתגובה שלך כתשובה הרשמית בפנייה "${payload.title}"`, link: `/inquiries/${payload.inquiryId}` };
     case 'update_published':
       return { text: `הודעה חשובה מצוות Flow: ${payload.title}`, link: '/updates' };
     case 'challenge_completed':

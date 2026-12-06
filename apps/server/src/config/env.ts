@@ -54,6 +54,8 @@ export interface AppConfig {
     mode: 'oidc' | 'dev' | 'setup';
     /** Organizational groups whose members receive Flow administrator access. */
     adminGroups: string[];
+    /** The first user to log in while no administrator exists becomes one (OIDC mode only). */
+    bootstrapFirstAdmin: boolean;
     oidc: OidcConfig | null;
   };
   session: {
@@ -91,6 +93,7 @@ const rawSchema = z.object({
 
   AUTH_MODE: z.enum(['oidc', 'dev', 'setup']).optional(),
   ADMIN_GROUPS: z.string().default('flow-admins'),
+  BOOTSTRAP_FIRST_ADMIN: booleanFlag.default(true),
   OIDC_ISSUER_URL: optionalText,
   OIDC_CLIENT_ID: optionalText,
   OIDC_CLIENT_SECRET: optionalText,
@@ -256,7 +259,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       runMigrationsOnStart: raw.RUN_MIGRATIONS_ON_START,
       migrationsDir: migrationsDir!,
     },
-    auth: { mode: authMode, adminGroups, oidc },
+    auth: { mode: authMode, adminGroups, bootstrapFirstAdmin: raw.BOOTSTRAP_FIRST_ADMIN && authMode === 'oidc', oidc },
     session: {
       ttlHours: raw.SESSION_TTL_HOURS,
       idleMinutes: raw.SESSION_IDLE_MINUTES,

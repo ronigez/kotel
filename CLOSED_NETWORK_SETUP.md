@@ -133,6 +133,7 @@ CREATE DATABASE kotel OWNER kotel_app;
 | `OIDC_ISSUER_URL` | כתובת ה-Realm, למשל `https://sso.../realms/<realm>` |
 | `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | מסעיף 2.3 |
 | `ADMIN_GROUPS` | שם קבוצת מנהלי Flow מסעיף 2.4 |
+| `BOOTSTRAP_FIRST_ADMIN` | ברירת מחדל `true`: המשתמש הראשון שמתחבר כשאין אף מנהל הופך למנהל. מומלץ שמי שתנהל את המערכת תתחבר ראשונה מיד אחרי ההתקנה. `false` מבטל |
 | `NODE_EXTRA_CA_CERTS` | נתיב תעודת ה-CA |
 
 את הסודות אפשר לספק גם כקבצים: `DATABASE_URL_FILE`, `OIDC_CLIENT_SECRET_FILE`. ב-Kubernetes משתמשים ב-Secret.

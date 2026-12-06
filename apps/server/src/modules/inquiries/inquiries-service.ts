@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gte, ilike, inArray, isNull, or, type SQL } from 'drizzle-orm';
+import { and, count, desc, eq, gte, ilike, inArray, isNotNull, isNull, ne, or, type SQL } from 'drizzle-orm';
 import {
   DEFAULT_VISIBILITY,
   HOT_DISCUSSION_THRESHOLD,
@@ -14,7 +14,7 @@ import {
   type NotificationPayload,
 } from '@kotel/shared';
 import type { Db } from '../../db/client.ts';
-import { inquiries, users, type InquiryRow } from '../../db/schema.ts';
+import { comments, inquiries, users, type InquiryRow } from '../../db/schema.ts';
 import { AppError, errors } from '../../http/errors.ts';
 import type { AuditService } from '../audit/audit-service.ts';
 import type { CommentsService } from '../comments/comments-service.ts';
@@ -38,6 +38,7 @@ export interface InquiryFilters {
   status?: InquiryStatus;
   q?: string;
   mine: boolean;
+  answer?: 'awaiting' | 'answered';
   limit: number;
 }
 
@@ -68,6 +69,11 @@ export class InquiriesService {
     if (filters.type) conditions.push(eq(inquiries.type, filters.type));
     if (filters.status) conditions.push(eq(inquiries.status, filters.status));
     if (filters.mine) conditions.push(eq(inquiries.authorId, viewer.id));
+    if (filters.answer === 'awaiting') {
+      conditions.push(ne(inquiries.type, 'bug'), ne(inquiries.status, 'closed'), isNull(inquiries.officialAnswerId));
+    } else if (filters.answer === 'answered') {
+      conditions.push(isNotNull(inquiries.officialAnswerId));
+    }
     if (filters.q) {
       const pattern = `%${escapeLike(filters.q)}%`;
       conditions.push(or(ilike(inquiries.title, pattern), ilike(inquiries.body, pattern), ilike(inquiries.cubeName, pattern))!);
@@ -253,6 +259,35 @@ export class InquiriesService {
         set.status = change.status;
         changes.push(change.status === 'open' ? 'reopened' : change.status);
       }
+      if (change.officialAnswerId !== undefined && change.officialAnswerId !== row.officialAnswerId) {
+        if (change.officialAnswerId !== null) {
+          const answer = await tx
+            .select({ id: comments.id, authorId: comments.authorId })
+            .from(comments)
+            .where(
+              and(
+                eq(comments.id, change.officialAnswerId),
+                eq(comments.targetType, 'inquiry'),
+                eq(comments.targetId, id),
+                isNull(comments.deletedAt),
+                eq(comments.isHidden, false),
+              ),
+            )
+            .limit(1);
+          if (answer.length === 0) throw errors.notFound('התגובה לא נמצאה בפנייה הזו');
+          // סימון תשובה רשמית מסמן את הפנייה כ"נענתה", אלא אם היא סגורה.
+          if (row.status === 'open' && change.status === undefined) set.status = 'answered';
+          // פותח הפנייה מקבל "נענתה" גם אם צוות Flow כבר הגיב קודם.
+          if (!changes.includes('answered')) changes.push('answered');
+          // כותב התגובה שנבחרה מקבל התראה, אם הוא לא המנהל עצמו ולא פותח הפנייה.
+          const answerAuthor = answer[0]!.authorId;
+          if (answerAuthor !== admin.id && answerAuthor !== row.authorId) {
+            await this.notifications.create(tx, answerAuthor, { kind: 'official_answer', inquiryId: id, title: row.title }, now);
+          }
+          set.lastActivityAt = now;
+        }
+        set.officialAnswerId = change.officialAnswerId;
+      }
       if (change.bugVerified !== undefined && change.bugVerified !== row.bugVerified) {
         set.bugVerified = change.bugVerified;
         const target = { userId: row.authorId, action: 'bug_verified' as const, targetType: 'inquiry', targetId: id };
@@ -326,6 +361,7 @@ export class InquiriesService {
         weeklyComments,
         isHot: weeklyComments >= HOT_DISCUSSION_THRESHOLD,
         isMine: row.authorId === viewer.id,
+        hasOfficialAnswer: row.officialAnswerId !== null,
         createdAt: row.createdAt.toISOString(),
         lastActivityAt: row.lastActivityAt.toISOString(),
         author: showAuthor ? (cards.get(row.authorId) ?? null) : null,

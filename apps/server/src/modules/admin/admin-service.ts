@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gte, ilike, inArray, isNotNull, isNull, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, ilike, inArray, isNotNull, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
 import {
   DEFAULT_HOME_SETTINGS,
   BUG_STATUS_LABELS,
@@ -10,6 +10,7 @@ import {
   type AdminUserDto,
   type HomeSettingsDto,
   type PointAction,
+  type Role,
   type PointRuleDto,
   type Rank,
   type StatsDto,
@@ -281,22 +282,40 @@ export class AdminService {
   async updateUser(
     admin: Viewer,
     userId: string,
-    change: { isActive?: boolean; excludedFromLeaderboard?: boolean; resetNickname?: true },
+    change: { isActive?: boolean; excludedFromLeaderboard?: boolean; resetNickname?: true; role?: Role },
     ip: string | null,
   ): Promise<void> {
     if (userId === admin.id && change.isActive === false) {
       throw errors.conflict('אי אפשר להשבית את החשבון של עצמך');
     }
+    if (userId === admin.id && change.role !== undefined) {
+      throw errors.conflict('אי אפשר לשנות את התפקיד של עצמך');
+    }
     const set: Partial<typeof users.$inferInsert> = { updatedAt: this.now() };
+    if (change.role !== undefined) {
+      set.role = change.role;
+      set.roleManagedInApp = true;
+    }
     if (change.isActive !== undefined) set.isActive = change.isActive;
     if (change.excludedFromLeaderboard !== undefined) set.excludedFromLeaderboard = change.excludedFromLeaderboard;
     if (change.resetNickname) set.nickname = null;
 
-    const updated = await this.db.update(users).set(set).where(eq(users.id, userId)).returning({ id: users.id });
+    const updated = await this.db.transaction(async (tx) => {
+      if (change.role === 'user') {
+        // הגנה: חייב להישאר לפחות מנהל פעיל אחד חוץ מהמשתמש שמוסר.
+        const others = await tx
+          .select({ id: users.id })
+          .from(users)
+          .where(and(eq(users.role, 'admin'), eq(users.isActive, true), ne(users.id, userId)))
+          .limit(1);
+        if (others.length === 0) throw errors.conflict('אי אפשר להסיר את המנהל האחרון');
+      }
+      return tx.update(users).set(set).where(eq(users.id, userId)).returning({ id: users.id });
+    });
     if (updated.length === 0) throw errors.notFound('המשתמש לא נמצא');
     // חשבון שהושבת מנותק מיד מכל המכשירים.
     if (change.isActive === false) await this.sessions.destroyAllForUser(userId);
-    await this.audit.record({ action: 'user.updated', actor: admin, targetType: 'user', targetId: userId, details: { ...change }, ip });
+    await this.audit.record({ action: change.role !== undefined ? 'user.role_changed' : 'user.updated', actor: admin, targetType: 'user', targetId: userId, details: { ...change }, ip });
   }
 
   async adjustPoints(admin: Viewer, userId: string, delta: number, reason: string, ip: string | null): Promise<void> {

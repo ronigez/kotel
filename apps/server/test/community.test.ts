@@ -229,6 +229,52 @@ describe('פניות ופרטיות', () => {
     expect(inbox.items[0]!.payload).toMatchObject({ kind: 'thread_comment', fromTeam: true, isOwner: true });
   });
 
+  it('מנהל מפרסם תשובה רשמית לשאלה, מחליף אותה ומבטל אותה', async () => {
+    const question = await openInquiry(dana, 'question');
+    // רק מנהל יכול לפרסם תשובה רשמית.
+    expect((await post(yoav, `/api/comments/inquiry/${question}`, { body: 'אני יודע את התשובה', official: true })).statusCode).toBe(403);
+    const userAnswer = await comment(yoav, 'inquiry', question, 'אצלי זה עבד כשחיברתי את הפלט לקלט.');
+
+    const created = await post(noa, `/api/comments/inquiry/${question}`, { body: 'התשובה של צוות Flow: מחברים את הפלט לקלט.', official: true });
+    expect(created.statusCode).toBe(201);
+    const official = created.json<CommentCreatedDto>().comment;
+    expect(official.isOfficialAnswer).toBe(true);
+    expect((await dana.get(`/api/inquiries/${question}`)).json<InquiryDetailDto>().status).toBe('answered');
+    const list = (await dana.get(`/api/comments/inquiry/${question}`)).json<CommentDto[]>();
+    expect(list.filter((item) => item.isOfficialAnswer).map((item) => item.id)).toEqual([official.id]);
+
+    // מנהל יכול לסמן גם תגובה של משתמש כתשובה הרשמית.
+    expect((await patch(noa, `/api/admin/inquiries/${question}`, { officialAnswerId: userAnswer.comment.id })).statusCode).toBe(200);
+    const after = (await dana.get(`/api/comments/inquiry/${question}`)).json<CommentDto[]>();
+    expect(after.filter((item) => item.isOfficialAnswer).map((item) => item.id)).toEqual([userAnswer.comment.id]);
+    expect((await patch(yoav, `/api/admin/inquiries/${question}`, { officialAnswerId: official.id })).statusCode).toBe(403);
+
+    // כותב התגובה שנבחרה קיבל התראה, ופותחת הפנייה קיבלה "נענתה".
+    const yoavInbox = (await yoav.get('/api/notifications')).json<NotificationListDto>();
+    expect(yoavInbox.items.some((item) => item.payload.kind === 'official_answer')).toBe(true);
+    const danaInbox = (await dana.get('/api/notifications')).json<NotificationListDto>();
+    expect(danaInbox.items.some((item) => item.payload.kind === 'inquiry_updated' && item.payload.change === 'answered')).toBe(true);
+
+    // ברשימה: הפנייה מסומנת "יש תשובה רשמית" ולא מופיעה בממתינות.
+    const answered = (await noa.get('/api/inquiries?answer=answered')).json<InquirySummaryDto[]>();
+    expect(answered.map((item) => item.id)).toEqual([question]);
+    expect(answered[0]!.hasOfficialAnswer).toBe(true);
+    const bug = await openInquiry(dana, 'bug', 'תקלה שלא אמורה להופיע בשאלות');
+    const waiting = (await noa.get('/api/inquiries?answer=awaiting')).json<InquirySummaryDto[]>();
+    expect(waiting.map((item) => item.id)).not.toContain(question);
+    expect(waiting.map((item) => item.id)).not.toContain(bug);
+
+    // תגובה שהוסתרה מפסיקה להיות התשובה הרשמית.
+    await patch(noa, `/api/admin/comments/${userAnswer.comment.id}`, { hidden: true });
+    const hidden = (await dana.get(`/api/comments/inquiry/${question}`)).json<CommentDto[]>();
+    expect(hidden.some((item) => item.isOfficialAnswer)).toBe(false);
+
+    // אי אפשר לסמן תגובה מדיון אחר. שאלה חדשה מופיעה בממתינות.
+    const other = await openInquiry(dana, 'question', 'שאלה אחרת לגמרי');
+    expect((await noa.get('/api/inquiries?answer=awaiting')).json<InquirySummaryDto[]>().map((item) => item.id)).toContain(other);
+    expect((await patch(noa, `/api/admin/inquiries/${other}`, { officialAnswerId: official.id })).statusCode).toBe(404);
+  });
+
   it('בפנייה סגורה משתמשים לא מגיבים', async () => {
     const question = await openInquiry(dana, 'question');
     await patch(noa, `/api/admin/inquiries/${question}`, { status: 'closed' });
@@ -614,6 +660,25 @@ describe('ניהול', () => {
     await patch(noa, `/api/admin/users/${id}`, { isActive: false });
     expect((await yoav.get('/api/me')).statusCode).toBe(401);
     expect((await patch(noa, `/api/admin/users/${(await noa.me()).id}`, { isActive: false })).statusCode).toBe(409);
+  });
+
+  it('מינוי והסרה של מנהל מתוך האפליקציה', async () => {
+    const danaId = (await dana.me()).id;
+    const noaId = (await noa.me()).id;
+    expect((await dana.get('/api/admin/stats')).statusCode).toBe(403);
+    expect((await patch(dana, `/api/admin/users/${noaId}`, { role: 'user' })).statusCode).toBe(403);
+
+    expect((await patch(noa, `/api/admin/users/${danaId}`, { role: 'admin' })).statusCode).toBe(204);
+    expect((await dana.me()).role).toBe('admin');
+    expect((await dana.get('/api/admin/stats')).statusCode).toBe(200);
+
+    // אי אפשר לשנות את התפקיד של עצמך.
+    expect((await patch(noa, `/api/admin/users/${noaId}`, { role: 'user' })).statusCode).toBe(409);
+
+    expect((await patch(dana, `/api/admin/users/${noaId}`, { role: 'user' })).statusCode).toBe(204);
+    expect((await noa.me()).role).toBe('user');
+    const audit = (await dana.get('/api/admin/audit')).json<AuditPageDto>();
+    expect(audit.items.filter((item) => item.action === 'user.role_changed')).toHaveLength(2);
   });
 
   it('החרגה מטבלת המובילים ואיפוס כינוי', async () => {

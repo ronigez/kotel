@@ -13,6 +13,7 @@ export type NotificationPayload =
   | { kind: 'comment_helpful'; targetType: 'request' | 'inquiry'; targetId: number; title: string }
   | { kind: 'comment_moderated'; title: string; action: 'hidden' | 'edited' }
   | { kind: 'inquiry_updated'; inquiryId: number; title: string; change: 'answered' | 'closed' | 'reopened' | 'bug_verified' | 'made_public' | 'made_private' | 'removed' }
+  | { kind: 'official_answer'; inquiryId: number; title: string }
   | { kind: 'update_published'; updateId: number; title: string }
   | { kind: 'challenge_completed'; title: string; points: number }
   | { kind: 'achievement_earned'; key: string; name: string }

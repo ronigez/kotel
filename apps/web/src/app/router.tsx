@@ -2,6 +2,7 @@ import { Link, createBrowserRouter, useRouteError } from 'react-router';
 import { EmptyState, FullPage } from '../components/ui.tsx';
 import { AdminLayout } from '../features/admin/AdminLayout.tsx';
 import { BugsAdminPage } from '../features/admin/BugsAdminPage.tsx';
+import { QuestionsAdminPage } from '../features/admin/QuestionsAdminPage.tsx';
 import { AuditLogPage } from '../features/admin/AuditLogPage.tsx';
 import { GamificationAdminPage, UpdatesAdminPage } from '../features/admin/ContentAdminPages.tsx';
 import { HomeSettingsPage, ReportsPage, StatsPage, UsersPage } from '../features/admin/OverviewPages.tsx';
@@ -90,6 +91,7 @@ export const router = createBrowserRouter([
                     children: [
                       { path: '/admin', element: <StatsPage /> },
                       { path: '/admin/reports', element: <ReportsPage /> },
+                      { path: '/admin/questions', element: <QuestionsAdminPage /> },
                       { path: '/admin/bugs', element: <BugsAdminPage /> },
                       { path: '/admin/users', element: <UsersPage /> },
                       { path: '/admin/updates', element: <UpdatesAdminPage /> },
