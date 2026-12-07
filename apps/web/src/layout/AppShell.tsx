@@ -11,6 +11,8 @@ const NAV_LINKS = [
   { to: '/updates', label: 'מה חדש' },
 ];
 
+const FLOW_ACADEMY_URL = import.meta.env.VITE_FLOW_ACADEMY_URL?.trim();
+
 function BrandMark() {
   return (
     <svg width="34" height="34" viewBox="0 0 32 32" aria-hidden="true">
@@ -64,6 +66,27 @@ export function AppShell() {
                 {link.label}
               </NavLink>
             ))}
+            {FLOW_ACADEMY_URL ? (
+              <a
+                href={FLOW_ACADEMY_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="btn btn-secondary btn-sm shrink-0"
+                aria-label="לאקדמיה — נפתח בחלון חדש"
+              >
+                לאקדמיה
+                <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M14 5h5v5M19 5l-8 8m-1-7H7a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-3"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </a>
+            ) : null}
             {me.role === 'admin' ? (
               <NavLink to="/admin" className={navLinkClass}>
                 ניהול
