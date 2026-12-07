@@ -1,6 +1,5 @@
 import { Link, NavLink, Outlet } from 'react-router';
-import { useToast } from '../components/toast.tsx';
-import { useLogout, useMe } from '../features/auth/session.tsx';
+import { useMe } from '../features/auth/session.tsx';
 import { NotificationBell } from '../features/community/community.tsx';
 import { Avatar } from '../features/profile/Avatar.tsx';
 
@@ -34,12 +33,6 @@ const navLinkClass = ({ isActive }: { isActive: boolean }): string =>
 
 export function AppShell() {
   const me = useMe();
-  const logout = useLogout();
-  const toast = useToast();
-
-  const handleLogout = (): void => {
-    logout.mutate(undefined, { onError: (error) => toast.error(error.message) });
-  };
 
   return (
     <div className="flex min-h-dvh flex-col">
@@ -107,9 +100,6 @@ export function AppShell() {
                 <span className="text-sm text-ink-soft">{me.rank.name}</span>
               </span>
             </Link>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={handleLogout} disabled={logout.isPending}>
-              התנתקות
-            </button>
           </div>
         </div>
       </header>

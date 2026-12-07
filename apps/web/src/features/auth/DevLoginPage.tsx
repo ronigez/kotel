@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
 import type { AuthConfigDto } from '@kotel/shared';
@@ -12,6 +13,14 @@ export function DevLoginPage() {
   const [params] = useSearchParams();
   const state = params.get('state');
   const config = useQuery({ queryKey: ['auth-config'], queryFn: () => api.get<AuthConfigDto>('/api/auth/config') });
+
+  useEffect(() => {
+    if (config.data?.mode === 'dev' && state) {
+      window.location.assign(
+        `/api/auth/callback?state=${encodeURIComponent(state)}&persona=dana`,
+      );
+    }
+  }, [config.data, state]);
 
   return (
     <FullPage>
