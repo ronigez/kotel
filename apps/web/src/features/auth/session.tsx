@@ -7,6 +7,8 @@ import { ApiError, api, setCsrfToken } from '../../lib/api.ts';
  * הדפדפן לא שומר שום מידע על המשתמש מעבר ל-Cookie שהוא לא יכול לקרוא.
  */
 
+/** סביבת פיתוח: המשתמש ביקש לבחור משתמש דמה, ולכן לא נכנסים אוטומטית. */
+export const SWITCH_USER_FLAG = 'kotel.switchUser';
 export const ME_QUERY_KEY = ['me'] as const;
 const SESSION_EXPIRED_FLAG = 'kotel.sessionExpired';
 

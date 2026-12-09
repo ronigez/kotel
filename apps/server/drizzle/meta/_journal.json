@@ -43,6 +43,13 @@
       "when": 1796594577503,
       "tag": "0005_official_answer",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796846301218,
+      "tag": "0006_cube_owners",
+      "breakpoints": true
     }
   ]
 }

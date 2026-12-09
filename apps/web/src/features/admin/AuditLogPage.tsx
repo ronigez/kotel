@@ -22,6 +22,13 @@ const ACTION_LABELS: Record<string, string> = {
   'comment.deleted': 'מחיקת תגובה',
   'report.dismissed': 'דחיית דיווח',
   'report.content_removed': 'הסרת תוכן שדווח',
+  'inquiry.resolution_verified': 'אימות פתרון תקלה',
+  'inquiry.owner_tagged': 'תיוג בעל קובייה בתקלה',
+  'cube.created': 'הוספת קובייה',
+  'cube.updated': 'עדכון קובייה',
+  'cube.owner_added': 'הוספת בעל קובייה',
+  'cube.owner_removed': 'הסרת בעל קובייה',
+  'update.published': 'פרסום עדכון קובייה',
   'update.created': 'יצירת עדכון',
   'update.edited': 'עריכת עדכון',
   'update.deleted': 'מחיקת עדכון',
@@ -63,7 +70,19 @@ function describeDetails(entry: AuditEntryDto): string {
     case 'update.created':
     case 'update.edited':
     case 'update.deleted':
-      return String(details.title ?? '');
+    case 'update.published':
+    case 'inquiry.resolution_verified':
+      return [details.title, details.cube].filter(Boolean).map(String).join(' · ');
+    case 'inquiry.updated':
+      return `פנייה ${entry.targetId}${details.visibility === 'public' ? ': נחשפה לכלל המשתמשים' : details.visibility === 'private' ? ': הפכה לפרטית' : ''}`;
+    case 'inquiry.owner_tagged':
+      return `פנייה ${entry.targetId}`;
+    case 'cube.created':
+    case 'cube.updated':
+      return String(details.cube ?? '');
+    case 'cube.owner_added':
+    case 'cube.owner_removed':
+      return `${String(details.user ?? '')} · ${String(details.cube ?? '')}`;
     default:
       return '';
   }

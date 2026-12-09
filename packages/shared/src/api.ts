@@ -60,6 +60,8 @@ export interface MeDto {
   rankProgress: number;
   /** true עד שהמשתמש בוחר כינוי ואווטאר. */
   needsOnboarding: boolean;
+  /** המשתמש משויך כבעלים של קובייה אחת לפחות. */
+  ownsCubes: boolean;
   /** נשלח בכותרת x-csrf-token בכל בקשה שמשנה נתונים. */
   csrfToken: string;
 }

@@ -146,7 +146,7 @@ const ACTIVITY_LABELS: Record<ActivityItemDto['kind'], string> = {
   request: 'בקשה חדשה לקובייה',
   inquiry: 'פנייה חדשה',
   bug: 'עדכון תקלה',
-  update: 'עדכון מצוות Flow',
+  update: 'עדכון חדש',
   comment: 'תגובה חדשה',
 };
 
@@ -224,7 +224,7 @@ export function HomePage() {
       </div>
 
       {show.updates ? (
-        <Section title="מה חדש ב-Flow?" action={<MoreLink to="/updates">לכל העדכונים</MoreLink>}>
+        <Section title="מה חדש?" action={<MoreLink to="/updates">לכל העדכונים</MoreLink>}>
           <LatestUpdates />
         </Section>
       ) : null}

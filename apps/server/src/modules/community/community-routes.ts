@@ -90,7 +90,7 @@ export function registerCommunityApiRoutes(app: FastifyInstance, deps: Community
   });
 
   app.post('/api/inquiries', async (request, reply) => {
-    const created = await inquiries.create(viewerOf(request), inquiryInputSchema.parse(request.body));
+    const created = await inquiries.create(viewerOf(request), inquiryInputSchema.parse(request.body), request.ip);
     return reply.code(201).send(created);
   });
 

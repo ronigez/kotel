@@ -4,6 +4,7 @@ import { Link, useSearchParams } from 'react-router';
 import type { AuthConfigDto } from '@kotel/shared';
 import { Banner, FullPage, Spinner } from '../../components/ui.tsx';
 import { api } from '../../lib/api.ts';
+import { SWITCH_USER_FLAG } from './session.tsx';
 
 /**
  * בחירת משתמש דמה בסביבת הפיתוח, במקום התחברות מול Keycloak.
@@ -15,7 +16,7 @@ export function DevLoginPage() {
   const config = useQuery({ queryKey: ['auth-config'], queryFn: () => api.get<AuthConfigDto>('/api/auth/config') });
 
   useEffect(() => {
-    if (config.data?.mode === 'dev' && state) {
+    if (config.data?.mode === 'dev' && state && !sessionStorage.getItem(SWITCH_USER_FLAG)) {
       window.location.assign(
         `/api/auth/callback?state=${encodeURIComponent(state)}&persona=dana`,
       );
@@ -55,6 +56,7 @@ export function DevLoginPage() {
               <li key={persona.id}>
                 <a
                   className="btn btn-secondary w-full justify-between"
+                  onClick={() => sessionStorage.removeItem(SWITCH_USER_FLAG)}
                   href={`/api/auth/callback?state=${encodeURIComponent(state)}&persona=${encodeURIComponent(persona.id)}`}
                 >
                   <span>{persona.displayName}</span>

@@ -38,7 +38,7 @@ export function InquiryBadges({ inquiry }: { inquiry: InquirySummaryDto }) {
         <span className="shrink-0 rounded-full bg-violet-soft px-2.5 py-0.5 text-sm font-semibold text-violet">פרטית</span>
       ) : null}
       {inquiry.bugVerified ? (
-        <span className="shrink-0 rounded-full bg-leaf px-2.5 py-0.5 text-sm font-semibold text-white">תקלה מאומתת</span>
+        <span className="shrink-0 rounded-full bg-leaf px-2.5 py-0.5 text-sm font-semibold text-white">תקלה מאושרת</span>
       ) : null}
       {inquiry.hasOfficialAnswer ? (
         <span className="shrink-0 rounded-full bg-primary-soft px-2.5 py-0.5 text-sm font-semibold text-primary-strong">✓ יש תשובה רשמית</span>
@@ -84,7 +84,13 @@ export function InquiryCard({ inquiry, compact = false }: { inquiry: InquirySumm
           <span aria-hidden="true">·</span>
           {inquiry.cubeName ? (
             <>
-              <span>קובייה: {inquiry.cubeName}</span>
+              {inquiry.cubeId !== null ? (
+                <Link to={`/cubes/${inquiry.cubeId}`} className="hover:underline">
+                  קובייה: {inquiry.cubeName}
+                </Link>
+              ) : (
+                <span>קובייה: {inquiry.cubeName}</span>
+              )}
               <span aria-hidden="true">·</span>
             </>
           ) : null}
@@ -127,7 +133,7 @@ export function InquiriesPage() {
           <h1 className="text-3xl font-extrabold">פניות</h1>
           <p className="mt-1 max-w-[60ch] text-ink-soft">
             שאלות על קוביות, הצעות לשיפור ודיווחי תקלות. שאלות והצעות פתוחות לכולם. דיווח על תקלה נשלח לצוות Flow
-            בלבד.
+            ולבעלי הקובייה.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

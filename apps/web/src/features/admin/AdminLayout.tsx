@@ -9,6 +9,7 @@ const TABS = [
   { to: '/admin/reports', label: 'דיווחים' },
   { to: '/admin/questions', label: 'שאלות' },
   { to: '/admin/bugs', label: 'תקלות' },
+  { to: '/admin/cubes', label: 'קוביות' },
   { to: '/admin/users', label: 'משתמשים' },
   { to: '/admin/updates', label: 'עדכונים' },
   { to: '/admin/gamification', label: 'משחקיות' },

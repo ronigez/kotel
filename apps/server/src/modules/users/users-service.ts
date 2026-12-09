@@ -8,14 +8,14 @@ import {
 } from '@kotel/shared';
 import type { AuthenticatedIdentity } from '../../auth/provider.ts';
 import type { Db } from '../../db/client.ts';
-import { ranks, users, type UserRow } from '../../db/schema.ts';
+import { cubeOwners, ranks, users, type UserRow } from '../../db/schema.ts';
 import { errors } from '../../http/errors.ts';
 import type { PointsService } from '../points/points-service.ts';
 
 const NICKNAME_TAKEN_MESSAGE = 'הכינוי הזה כבר תפוס. נסו כינוי אחר';
 
 /** קוד השגיאה של PostgreSQL להפרת ייחודיות. */
-function isUniqueViolation(error: unknown): boolean {
+export function isUniqueViolation(error: unknown): boolean {
   const code = (error as { code?: string; cause?: { code?: string } } | null)?.code;
   const causeCode = (error as { cause?: { code?: string } } | null)?.cause?.code;
   return code === '23505' || causeCode === '23505';
@@ -137,6 +137,7 @@ export class UsersService {
   async toMeDto(user: UserRow, csrfToken: string): Promise<MeDto> {
     const rankRows = await this.db.select().from(ranks).orderBy(asc(ranks.level));
     const points = await this.points.total(this.db, user.id);
+    const owned = await this.db.select({ id: cubeOwners.cubeId }).from(cubeOwners).where(eq(cubeOwners.userId, user.id)).limit(1);
     const progress = computeRankProgress(points, rankRows, user.highestRankLevel);
 
     return {
@@ -151,6 +152,7 @@ export class UsersService {
       pointsToNextRank: progress.pointsToNext,
       rankProgress: progress.progress,
       needsOnboarding: user.nickname === null || !isAvatarKey(user.avatarKey),
+      ownsCubes: owned.length > 0,
       csrfToken,
     };
   }

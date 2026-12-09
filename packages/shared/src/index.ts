@@ -1,5 +1,6 @@
 export * from './api.ts';
 export * from './avatars.ts';
+export * from './cubes.ts';
 export * from './gamification.ts';
 export * from './inquiries.ts';
 export * from './notifications.ts';

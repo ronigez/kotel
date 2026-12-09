@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { Link } from 'react-router';
 import {
+  BUG_STATUS_LABELS,
   REQUEST_STATUS_LABELS,
   type LeaderboardDto,
   type NotificationListDto,
@@ -92,6 +93,20 @@ function describe(payload: NotificationPayload): NotificationText {
       };
     case 'official_answer':
       return { text: `צוות Flow בחר בתגובה שלך כתשובה הרשמית בפנייה "${payload.title}"`, link: `/inquiries/${payload.inquiryId}` };
+    case 'bug_status_changed':
+      return {
+        text:
+          payload.status === 'awaiting_verification'
+            ? `התקלה שפתחת "${payload.title}" נפתרה וממתינה לאימות שלך`
+            : `התקלה שפתחת "${payload.title}" עברה לסטטוס: ${BUG_STATUS_LABELS[payload.status]}`,
+        link: `/inquiries/${payload.inquiryId}`,
+      };
+    case 'cube_bug_opened':
+      return { text: `תקלה חדשה בקובייה שלך "${payload.cubeName}": ${payload.title}`, link: `/inquiries/${payload.inquiryId}` };
+    case 'cube_bug_comment':
+      return { text: `נוספה תגובה לתקלה בקובייה שלך "${payload.cubeName}": ${payload.title}`, link: `/inquiries/${payload.inquiryId}` };
+    case 'bug_tagged':
+      return { text: `צוות Flow תייג אותך בתקלה בקובייה "${payload.cubeName}": ${payload.title}`, link: `/inquiries/${payload.inquiryId}` };
     case 'update_published':
       return { text: `הודעה חשובה מצוות Flow: ${payload.title}`, link: '/updates' };
     case 'challenge_completed':

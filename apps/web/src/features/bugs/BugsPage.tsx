@@ -1,16 +1,16 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { useSearchParams } from 'react-router';
 import {
   BUG_REGISTRY_FILTERS,
-  BUG_STATUS_LABELS,
   type BugRegistryDto,
   type BugRegistryFilter,
 } from '@kotel/shared';
 import { Banner, EmptyState, Spinner } from '../../components/ui.tsx';
 import { api } from '../../lib/api.ts';
-import { formatDateTime } from '../../lib/format.ts';
 import { useMe } from '../auth/session.tsx';
+import { BugCard } from '../cubes/parts.tsx';
+import { useCubes, useMyCubes } from '../cubes/queries.ts';
 
 const FILTER_LABELS: Record<BugRegistryFilter, string> = {
   open: 'תקלות פתוחות',
@@ -20,22 +20,22 @@ const FILTER_LABELS: Record<BugRegistryFilter, string> = {
   resolved: 'נפתרו או נסגרו',
 };
 
-const STATUS_STYLES = {
-  new: 'bg-gold-soft text-gold',
-  in_progress: 'bg-sky-soft text-sky',
-  resolved: 'bg-leaf-soft text-leaf',
-  closed: 'bg-surface-2 text-ink-soft',
-} as const;
-
 export function BugsPage() {
   const me = useMe();
   const [filter, setFilter] = useState<BugRegistryFilter>('open');
+  const [search, setSearch] = useSearchParams();
+  const cubeId = /^\d+$/.test(search.get('cube') ?? '') ? search.get('cube')! : '';
+  const cubes = useCubes();
+  const mine = useMyCubes();
+  // גם קובייה לא פעילה שבבעלות המשתמש מוצגת בסינון.
+  const options = new Map([...(cubes.data ?? []), ...(mine.data ?? [])].map((cube) => [cube.id, cube.name]));
   const params = new URLSearchParams({ filter });
+  if (cubeId) params.set('cubeId', cubeId);
   const query = useQuery({
-    queryKey: ['bugs', filter],
+    queryKey: ['bugs', filter, cubeId],
     queryFn: () => api.get<BugRegistryDto>(`/api/bugs?${params.toString()}`),
   });
-  const filters = BUG_REGISTRY_FILTERS.filter((value) => me.role === 'admin' || value !== 'private');
+  const filters = BUG_REGISTRY_FILTERS.filter((value) => me.role === 'admin' || me.ownsCubes || value !== 'private');
 
   return (
     <div className="flex flex-col gap-6">
@@ -43,9 +43,23 @@ export function BugsPage() {
         <div>
           <h1 className="text-3xl font-extrabold">מאגר תקלות</h1>
           <p className="mt-1 text-ink-soft">
-            {me.role === 'admin' ? 'כל דיווחי התקלות, כולל דיווחים פרטיים.' : 'דיווחי תקלות שנחשפו לכלל המשתמשים.'}
+            {me.role === 'admin' ? 'כל דיווחי התקלות, כולל דיווחים פרטיים.' : me.ownsCubes ? 'תקלות שנחשפו לכלל המשתמשים, וכל התקלות בקוביות שלך.' : 'דיווחי תקלות שנחשפו לכלל המשתמשים.'}
           </p>
         </div>
+        <div className="flex flex-wrap gap-3">
+        {options.size > 0 ? (
+          <label className="flex flex-col gap-1 font-semibold">
+            קובייה
+            <select className="field-input" value={cubeId} onChange={(event) => setSearch(event.target.value ? { cube: event.target.value } : {}, { replace: true })}>
+              <option value="">כל הקוביות</option>
+              {[...options].map(([id, name]) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
         <label className="flex flex-col gap-1 font-semibold">
           סינון תקלות
           <select className="field-input" value={filter} onChange={(event) => setFilter(event.target.value as BugRegistryFilter)}>
@@ -56,6 +70,7 @@ export function BugsPage() {
             ))}
           </select>
         </label>
+        </div>
       </div>
 
       {query.isPending ? <Spinner label="טוען תקלות" /> : null}
@@ -66,30 +81,7 @@ export function BugsPage() {
         <ul className="flex flex-col gap-3">
           {query.data.items.map((bug) => (
             <li key={bug.id}>
-              <article className="stone-card flex flex-col gap-3 p-5">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className={`rounded-full px-2.5 py-0.5 text-sm font-semibold ${STATUS_STYLES[bug.status]}`}>
-                    {BUG_STATUS_LABELS[bug.status]}
-                  </span>
-                  <span
-                    className={`rounded-full px-2.5 py-0.5 text-sm font-semibold ${
-                      bug.visibility === 'public' ? 'bg-leaf-soft text-leaf' : 'bg-violet-soft text-violet'
-                    }`}
-                  >
-                    {bug.visibility === 'public' ? 'חשופה לכלל המשתמשים' : 'פרטית'}
-                  </span>
-                </div>
-                <h2 className="text-lg font-bold">
-                  <Link to={`/inquiries/${bug.id}`} className="rounded hover:text-primary hover:underline">
-                    {bug.title}
-                  </Link>
-                </h2>
-                <p className="whitespace-pre-wrap break-words text-ink-soft">{bug.excerpt}</p>
-                <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-ink-soft">
-                  <span>{bug.authorName ?? 'מדווח אנונימי'}</span>
-                  <time dateTime={bug.openedAt}>נפתחה {formatDateTime(bug.openedAt)}</time>
-                </div>
-              </article>
+              <BugCard bug={bug} />
             </li>
           ))}
         </ul>

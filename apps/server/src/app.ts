@@ -22,6 +22,8 @@ import { registerAuditRoutes } from './modules/audit/audit-routes.ts';
 import { AuditService } from './modules/audit/audit-service.ts';
 import { CommentsService } from './modules/comments/comments-service.ts';
 import { registerCommunityApiRoutes } from './modules/community/community-routes.ts';
+import { registerCubesRoutes } from './modules/cubes/cubes-routes.ts';
+import { CubesService } from './modules/cubes/cubes-service.ts';
 import { GamificationService } from './modules/gamification/gamification-service.ts';
 import { registerHealthRoutes } from './modules/health/health-routes.ts';
 import { InquiriesService } from './modules/inquiries/inquiries-service.ts';
@@ -158,10 +160,11 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
   const usersService = new UsersService(database.db, points);
   const gamification = new GamificationService(database.db, points, notifications);
   const publicUsers = new PublicUsers(points);
+  const cubes = new CubesService(database.db, audit, publicUsers, now);
   const requests = new RequestsService(database.db, points, notifications, audit, gamification, now);
-  const comments = new CommentsService(database.db, points, notifications, audit, publicUsers, gamification, now);
-  const inquiries = new InquiriesService(database.db, points, notifications, audit, publicUsers, comments, gamification, now);
-  const updates = new UpdatesService(database.db, audit, notifications, now);
+  const comments = new CommentsService(database.db, points, notifications, audit, publicUsers, gamification, cubes, now);
+  const inquiries = new InquiriesService(database.db, points, notifications, audit, publicUsers, comments, gamification, cubes, now);
+  const updates = new UpdatesService(database.db, audit, notifications, publicUsers, cubes, now);
   const reports = new ReportsService(database.db, audit, requests, inquiries, comments, now);
   const admin = new AdminService(database.db, points, sessions, audit, now);
   const authService = new AuthService(database.db, config, provider, sessions, usersService, audit, now);
@@ -179,6 +182,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
   registerRequestsRoutes(app, { requests });
   registerCommunityRoutes(app, { points, notifications, gamification, now });
   registerCommunityApiRoutes(app, { inquiries, comments, updates, reports, gamification, admin, points, usersService, now });
+  registerCubesRoutes(app, { cubes, updates, inquiries });
 
   if (webDistDir) {
     await app.register(fastifyStatic, {

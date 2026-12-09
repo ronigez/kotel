@@ -31,15 +31,19 @@ export const INQUIRY_STATUS_LABELS: Record<InquiryStatus, string> = {
   closed: 'סגורה',
 };
 
-export const BUG_STATUSES = ['new', 'in_progress', 'resolved', 'closed'] as const;
+export const BUG_STATUSES = ['new', 'in_progress', 'awaiting_verification', 'resolved', 'closed'] as const;
 export type BugStatus = (typeof BUG_STATUSES)[number];
 
 export const BUG_STATUS_LABELS: Record<BugStatus, string> = {
   new: 'חדשה',
   in_progress: 'בטיפול',
+  awaiting_verification: 'נפתרה – ממתינה לאימות',
   resolved: 'נפתרה',
   closed: 'נסגרה',
 };
+
+/** הסטטוסים שבעל קובייה רשאי לקבוע. "נפתרה" נקבעת באימות הפתרון, ו"נסגרה" על ידי מנהל. */
+export const OWNER_BUG_STATUSES = ['new', 'in_progress', 'awaiting_verification'] as const satisfies readonly BugStatus[];
 
 export const BUG_REGISTRY_FILTERS = ['open', 'all', 'public', 'private', 'resolved'] as const;
 export type BugRegistryFilter = (typeof BUG_REGISTRY_FILTERS)[number];
@@ -49,6 +53,7 @@ export const bugRegistryQuerySchema = z.object({
   status: z.enum(BUG_STATUSES).optional(),
   visibility: z.enum(INQUIRY_VISIBILITIES).optional(),
   authorId: z.uuid().optional(),
+  cubeId: z.coerce.number().int().positive().optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
 });
 export type BugRegistryQuery = z.infer<typeof bugRegistryQuerySchema>;
@@ -79,6 +84,10 @@ export const inquiryInputSchema = z.object({
     .optional()
     .transform((value) => (value ?? '').trim())
     .pipe(z.string().max(80, 'שם הקובייה יכול להכיל עד 80 תווים')),
+  /** קובייה מהקטלוג. כשהיא נבחרה, שם הקובייה נקבע בשרת. */
+  cubeId: z.number().int().positive().nullable().optional(),
+  /** דיווח על תקלה בלבד: בעל הקובייה או מנהל יכולים לחשוף אותו כבר בפתיחה. */
+  visibility: z.enum(INQUIRY_VISIBILITIES).optional(),
 });
 export type InquiryInput = z.infer<typeof inquiryInputSchema>;
 
@@ -106,8 +115,19 @@ export const inquiryAdminUpdateSchema = z.object({
   bugVerified: z.boolean().optional(),
   /** התגובה שמסומנת כתשובה הרשמית של צוות Flow. null מבטל את הסימון. */
   officialAnswerId: z.number().int().positive().nullable().optional(),
+  /** שיוך הפנייה לקובייה מהקטלוג. */
+  cubeId: z.number().int().positive().nullable().optional(),
 });
 export type InquiryAdminUpdate = z.infer<typeof inquiryAdminUpdateSchema>;
+
+/** פעולות שבעל קובייה רשאי לבצע על תקלה בקובייה שלו. */
+export const bugOwnerUpdateSchema = z.object({
+  visibility: z.enum(INQUIRY_VISIBILITIES).optional(),
+  bugStatus: z.enum(OWNER_BUG_STATUSES).optional(),
+});
+export type BugOwnerUpdate = z.infer<typeof bugOwnerUpdateSchema>;
+
+export const bugTagSchema = z.object({ userId: z.uuid() });
 
 /** הזהות הציבורית של משתמש: כינוי, אווטאר ודרגה. לעולם לא השם האמיתי. */
 export interface PublicUserDto {
@@ -127,6 +147,7 @@ export interface InquirySummaryDto {
   /** קיים רק עבור דיווחי תקלות; נפרד מסטטוס הדיון בפנייה. */
   bugStatus?: BugStatus;
   title: string;
+  cubeId: number | null;
   cubeName: string;
   bugVerified: boolean;
   commentCount: number;
@@ -154,6 +175,10 @@ export interface BugRegistryItemDto {
   updatedAt: string;
   status: BugStatus;
   visibility: InquiryVisibility;
+  cubeId: number | null;
+  cubeName: string;
+  /** הצופה רשאי לשנות את חשיפת התקלה: בעל הקובייה או מנהל. */
+  canManage: boolean;
 }
 
 export interface BugRegistryAuthorDto {
@@ -180,6 +205,12 @@ export interface InquiryDetailDto extends InquirySummaryDto {
   body: string;
   canComment: boolean;
   canDelete: boolean;
+  /** תקלה: בעל הקובייה או מנהל, רשאים לשנות חשיפה וסטטוס. */
+  canManageBug: boolean;
+  /** תקלה שנפתרה ועוד לא אומתה: פותח התקלה, בעל הקובייה או מנהל רשאים לאמת. */
+  canVerifyResolution: boolean;
+  resolutionVerifiedAt: string | null;
+  resolutionVerifiedBy: 'opener' | 'cube_owner' | 'admin' | null;
 }
 
 /* ------------------------------ תגובות ------------------------------ */

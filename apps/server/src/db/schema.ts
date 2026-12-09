@@ -51,6 +51,8 @@ export const users = pgTable(
     createdAt: timestamptz('created_at').notNull().defaultNow(),
     updatedAt: timestamptz('updated_at').notNull().defaultNow(),
     lastLoginAt: timestamptz('last_login_at'),
+    /** הביקור האחרון ב"מה חדש?". לפיו מסומנים עדכונים חדשים. */
+    updatesSeenAt: timestamptz('updates_seen_at'),
   },
   (table) => [
     uniqueIndex('users_idp_subject_key').on(table.idpSubject),
@@ -285,7 +287,7 @@ export const notifications = pgTable(
 export const inquiryType = pgEnum('inquiry_type', ['question', 'suggestion', 'bug']);
 export const inquiryVisibility = pgEnum('inquiry_visibility', ['public', 'private']);
 export const inquiryStatus = pgEnum('inquiry_status', ['open', 'answered', 'closed']);
-export const bugStatus = pgEnum('bug_status', ['new', 'in_progress', 'resolved', 'closed']);
+export const bugStatus = pgEnum('bug_status', ['new', 'in_progress', 'awaiting_verification', 'resolved', 'closed']);
 
 export const inquiries = pgTable(
   'inquiries',
@@ -306,6 +308,11 @@ export const inquiries = pgTable(
     bugVerified: boolean('bug_verified').notNull().default(false),
     /** התגובה שמנהל סימן כתשובה הרשמית של צוות Flow. */
     officialAnswerId: integer('official_answer_id'),
+    /** הקובייה מהקטלוג. הרשאות בעל קובייה נקבעות רק לפי המזהה הזה, לא לפי cube_name. */
+    cubeId: integer('cube_id').references(() => cubes.id, { onDelete: 'set null' }),
+    /** מי אימת שהתקלה נפתרה, ומתי. */
+    resolutionVerifiedBy: uuid('resolution_verified_by').references(() => users.id, { onDelete: 'set null' }),
+    resolutionVerifiedAt: timestamptz('resolution_verified_at'),
     commentCount: integer('comment_count').notNull().default(0),
     lastActivityAt: timestamptz('last_activity_at').notNull().defaultNow(),
     deletedAt: timestamptz('deleted_at'),
@@ -316,6 +323,7 @@ export const inquiries = pgTable(
     index('inquiries_author_idx').on(table.authorId),
     index('inquiries_activity_idx').on(table.lastActivityAt),
     index('inquiries_type_idx').on(table.type),
+    index('inquiries_cube_idx').on(table.cubeId),
   ],
 );
 
@@ -386,13 +394,61 @@ export const flowUpdates = pgTable(
     cubeName: text('cube_name').notNull().default(''),
     iconKey: text('icon_key').notNull().default('cube'),
     isPinned: boolean('is_pinned').notNull().default(false),
+    /** הקובייה מהקטלוג, בעדכון של בעל קובייה. */
+    cubeId: integer('cube_id').references(() => cubes.id, { onDelete: 'set null' }),
+    isImportant: boolean('is_important').notNull().default(false),
+    linkUrl: text('link_url').notNull().default(''),
     /** null פירושו שהעדכון לא מפורסם, ורק מנהלים רואים אותו. */
     publishedAt: timestamptz('published_at'),
     authorId: uuid('author_id').references(() => users.id, { onDelete: 'set null' }),
     createdAt: timestamptz('created_at').notNull().defaultNow(),
     updatedAt: timestamptz('updated_at').notNull().defaultNow(),
   },
-  (table) => [index('flow_updates_published_idx').on(table.publishedAt)],
+  (table) => [
+    index('flow_updates_published_idx').on(table.publishedAt),
+    index('flow_updates_cube_idx').on(table.cubeId),
+    index('flow_updates_author_idx').on(table.authorId),
+  ],
+);
+
+/** תמונה של עדכון. בטבלה נפרדת, כדי שרשימת העדכונים לא תטען תמונות. */
+export const updateImages = pgTable('update_images', {
+  updateId: integer('update_id')
+    .primaryKey()
+    .references(() => flowUpdates.id, { onDelete: 'cascade' }),
+  mime: text('mime').notNull(),
+  /** base64. */
+  data: text('data').notNull(),
+});
+
+/** קטלוג הקוביות. קובייה לא נמחקת אלא מסומנת כלא פעילה, כדי לשמור היסטוריה. */
+export const cubes = pgTable(
+  'cubes',
+  {
+    id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+    name: text('name').notNull(),
+    description: text('description').notNull().default(''),
+    isActive: boolean('is_active').notNull().default(true),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex('cubes_name_lower_key').on(sql`lower(${table.name})`)],
+);
+
+/** שיוך בעלי קוביות. רבים לרבים. */
+export const cubeOwners = pgTable(
+  'cube_owners',
+  {
+    cubeId: integer('cube_id')
+      .notNull()
+      .references(() => cubes.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    assignedBy: uuid('assigned_by').references(() => users.id, { onDelete: 'set null' }),
+    assignedAt: timestamptz('assigned_at').notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.cubeId, table.userId] }), index('cube_owners_user_idx').on(table.userId)],
 );
 
 export const contentReports = pgTable(
@@ -464,6 +520,7 @@ export const appSettings = pgTable('app_settings', {
 });
 
 export type InquiryRow = typeof inquiries.$inferSelect;
+export type CubeRow = typeof cubes.$inferSelect;
 export type CommentRow = typeof comments.$inferSelect;
 export type FlowUpdateRow = typeof flowUpdates.$inferSelect;
 export type ContentReportRow = typeof contentReports.$inferSelect;

@@ -15,10 +15,12 @@ import {
   cubeRequests,
   inquiries,
   pointsLedger,
+  users,
   type CommentRow,
 } from '../../db/schema.ts';
 import { errors } from '../../http/errors.ts';
 import type { AuditService } from '../audit/audit-service.ts';
+import type { CubesService } from '../cubes/cubes-service.ts';
 import type { GamificationService } from '../gamification/gamification-service.ts';
 import type { NotificationsService } from '../notifications/notifications-service.ts';
 import { threadKey, type PointsService } from '../points/points-service.ts';
@@ -47,6 +49,8 @@ interface Thread {
   isOpenInquiry: boolean;
   inquiryStatus: 'open' | 'answered' | 'closed' | null;
   officialAnswerId: number | null;
+  /** תקלה שמשויכת לקובייה: בעלי הקובייה רואים אותה גם כשהיא פרטית. */
+  bugCube: { id: number; name: string } | null;
 }
 
 export class CommentsService {
@@ -57,6 +61,7 @@ export class CommentsService {
     private readonly audit: AuditService,
     private readonly publicUsers: PublicUsers,
     private readonly gamification: GamificationService,
+    private readonly cubes: CubesService,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
@@ -80,6 +85,7 @@ export class CommentsService {
         isOpenInquiry: false,
         inquiryStatus: null,
         officialAnswerId: null,
+        bugCube: null,
       };
     }
     const rows = await executor
@@ -88,7 +94,13 @@ export class CommentsService {
       .where(and(eq(inquiries.id, id), isNull(inquiries.deletedAt)))
       .limit(1);
     const inquiry = rows[0];
-    const allowed = inquiry && (inquiry.visibility === 'public' || inquiry.authorId === viewer.id || viewer.role === 'admin');
+    const bugCube = inquiry?.type === 'bug' && inquiry.cubeId !== null ? { id: inquiry.cubeId, name: inquiry.cubeName } : null;
+    const allowed =
+      inquiry &&
+      (inquiry.visibility === 'public' ||
+        inquiry.authorId === viewer.id ||
+        viewer.role === 'admin' ||
+        (bugCube !== null && (await this.cubes.isOwner(executor, viewer.id, bugCube.id))));
     if (!inquiry || !allowed) throw errors.notFound('הפנייה לא נמצאה');
     return {
       type,
@@ -100,6 +112,7 @@ export class CommentsService {
       isOpenInquiry: inquiry.status === 'open',
       inquiryStatus: inquiry.status,
       officialAnswerId: inquiry.officialAnswerId,
+      bugCube,
     };
   }
 
@@ -155,21 +168,33 @@ export class CommentsService {
 
       // התראה לפותח הדיון ולמי שכבר השתתף בו. בדיון פרטי משתתפים רק הפותח והצוות.
       const participants = await tx
-        .selectDistinct({ userId: comments.authorId })
+        .selectDistinct({ userId: comments.authorId, role: users.role })
         .from(comments)
+        .innerJoin(users, eq(comments.authorId, users.id))
         .where(
           and(eq(comments.targetType, type), eq(comments.targetId, id), isNull(comments.deletedAt), ne(comments.authorId, viewer.id)),
         );
+      const cubeOwners = thread.bugCube ? await this.cubes.ownerIds(tx, thread.bugCube.id) : [];
       const base = { kind: 'thread_comment' as const, targetType: type, targetId: id, title: thread.title, fromTeam: isTeamReply };
       if (thread.ownerId !== viewer.id) {
         await this.notifications.create(tx, thread.ownerId, { ...base, isOwner: true }, now);
       }
-      await this.notifications.createMany(
-        tx,
-        participants.map((row) => row.userId).filter((userId) => userId !== thread.ownerId),
-        { ...base, isOwner: false },
-        now,
-      );
+      // מי שכבר לא רשאי לראות דיון פרטי, למשל בעל קובייה שהוסר, לא מקבל עליו התראות.
+      const followers = participants
+        .filter((row) => row.userId !== thread.ownerId && (!thread.isPrivate || row.role === 'admin' || cubeOwners.includes(row.userId)))
+        .map((row) => row.userId);
+      await this.notifications.createMany(tx, followers, { ...base, isOwner: false }, now);
+
+      // בעלי הקובייה מקבלים התראה על תגובה לתקלה ציבורית, גם אם עוד לא השתתפו בדיון.
+      if (thread.bugCube && !thread.isPrivate) {
+        const notified = new Set([viewer.id, thread.ownerId, ...followers]);
+        await this.notifications.createMany(
+          tx,
+          cubeOwners.filter((userId) => !notified.has(userId)),
+          { kind: 'cube_bug_comment', inquiryId: id, title: thread.title, cubeName: thread.bugCube.name },
+          now,
+        );
+      }
 
       await this.gamification.afterActivity(tx, viewer.id, now);
       return { comment, pointsAwarded, officialAnswerId: official ? comment.id : thread.officialAnswerId };

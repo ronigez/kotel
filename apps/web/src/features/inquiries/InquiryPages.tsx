@@ -9,7 +9,9 @@ import {
   INQUIRY_STATUSES,
   INQUIRY_TYPES,
   INQUIRY_TYPE_LABELS,
+  OWNER_BUG_STATUSES,
   inquiryInputSchema,
+  type AdminCubeDto,
   type InquiryAdminUpdate,
   type InquiryDetailDto,
   type InquiryStatus,
@@ -24,6 +26,10 @@ import { ApiError, api } from '../../lib/api.ts';
 import { formatDateTime, formatRelative } from '../../lib/format.ts';
 import { ME_QUERY_KEY, useMe } from '../auth/session.tsx';
 import { ReportButton, Thread, UserChip } from '../comments/Thread.tsx';
+import { ADMIN_CUBES_KEY } from '../admin/CubesAdminPage.tsx';
+import { VerifyButton } from '../cubes/MyCubesPage.tsx';
+import { ExposureButton } from '../cubes/parts.tsx';
+import { useBugUpdate, useCubes, useMyCubes } from '../cubes/queries.ts';
 import { InquiryBadges } from './InquiriesPage.tsx';
 
 const TYPE_HINTS: Record<InquiryType, { title: string; body: string; note: string }> = {
@@ -40,7 +46,7 @@ const TYPE_HINTS: Record<InquiryType, { title: string; body: string; note: strin
   bug: {
     title: 'מה התקלה?',
     body: 'מה עשית, מה ציפית שיקרה, ומה קרה בפועל?',
-    note: 'הדיווח נשלח לצוות Flow בלבד. אם הצוות יחליט לשתף אותו עם הקהילה, הוא יוצג בלי הכינוי שלך.',
+    note: 'הדיווח נשלח לצוות Flow ולבעלי הקובייה שבחרת, ובעלי הקובייה לא רואים מי דיווח. אם הדיווח ייחשף לכל המשתמשים, הוא יוצג בלי הכינוי שלך.',
   },
 };
 
@@ -53,11 +59,19 @@ export function NewInquiryPage() {
   const [type, setType] = useState<InquiryType>((INQUIRY_TYPES as readonly string[]).includes(requested ?? '') ? (requested as InquiryType) : 'question');
   const [values, setValues] = useState({ title: '', body: '', cubeName: '' });
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
+  const me = useMe();
+  const cubes = useCubes();
+  const mine = useMyCubes();
+  // 0 פירושו קובייה שלא ברשימה, ואז כותבים את שמה.
+  const [pickedCube, setPickedCube] = useState(Number(params.get('cube')) || 0);
+  const cubeId = cubes.data?.some((cube) => cube.id === pickedCube) ? pickedCube : 0;
+  const [expose, setExpose] = useState(false);
+  const canExpose = type === 'bug' && (me.role === 'admin' || mine.data?.some((cube) => cube.id === cubeId) === true);
 
   const create = useMutation({
     mutationFn: (input: unknown) => api.post<{ id: number }>('/api/inquiries', input),
     onSuccess: (created) => {
-      toast.success(DEFAULT_VISIBILITY[type] === 'private' ? 'הדיווח נשלח לצוות Flow' : 'הפנייה פורסמה');
+      toast.success(DEFAULT_VISIBILITY[type] === 'private' && !(canExpose && expose) ? 'הדיווח נשלח לצוות Flow' : 'הפנייה פורסמה');
       void queryClient.invalidateQueries({ queryKey: ['inquiries'] });
       void queryClient.invalidateQueries({ queryKey: ['challenges'] });
       void queryClient.invalidateQueries({ queryKey: ME_QUERY_KEY });
@@ -70,7 +84,12 @@ export function NewInquiryPage() {
 
   const handleSubmit = (event: FormEvent): void => {
     event.preventDefault();
-    const parsed = inquiryInputSchema.safeParse({ type, ...values });
+    const parsed = inquiryInputSchema.safeParse({
+      type,
+      ...values,
+      cubeId: cubeId || null,
+      ...(canExpose && expose ? { visibility: 'public' } : {}),
+    });
     if (!parsed.success) {
       const next: Record<string, string> = {};
       for (const issue of parsed.error.issues) next[String(issue.path[0])] ??= issue.message;
@@ -117,12 +136,33 @@ export function NewInquiryPage() {
         <Field id="inquiry-title" label="כותרת *" hint={hints.title} error={errors.title}>
           <input id="inquiry-title" className="field-input" maxLength={100} value={values.title} aria-invalid={errors.title ? true : undefined} onChange={(event) => set('title', event.target.value)} />
         </Field>
-        <Field id="inquiry-cube" label="על איזו קובייה?" hint="רשות. שם הקובייה כפי שהוא מופיע ב-Flow." error={errors.cubeName}>
+        {cubes.data && cubes.data.length > 0 ? (
+          <Field id="inquiry-cube-id" label="על איזו קובייה?" error={errors.cubeId}>
+            <select id="inquiry-cube-id" className="field-input" value={cubeId} onChange={(event) => setPickedCube(Number(event.target.value))}>
+              <option value={0}>לא ברשימה, או לא קשור לקובייה</option>
+              {cubes.data.map((cube) => (
+                <option key={cube.id} value={cube.id}>
+                  {cube.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+        ) : null}
+        {cubeId === 0 ? (
+        <Field id="inquiry-cube" label="שם הקובייה" hint="רשות. שם הקובייה כפי שהוא מופיע ב-Flow." error={errors.cubeName}>
           <input id="inquiry-cube" className="field-input" maxLength={80} value={values.cubeName} onChange={(event) => set('cubeName', event.target.value)} />
         </Field>
+        ) : null}
         <Field id="inquiry-body" label="פירוט *" hint={hints.body} error={errors.body}>
           <textarea id="inquiry-body" className="field-input" rows={6} maxLength={3000} value={values.body} aria-invalid={errors.body ? true : undefined} onChange={(event) => set('body', event.target.value)} />
         </Field>
+
+        {canExpose ? (
+          <label className="flex cursor-pointer items-center gap-2 font-semibold">
+            <input type="checkbox" className="h-5 w-5 accent-(--primary)" checked={expose} onChange={(event) => setExpose(event.target.checked)} />
+            לחשוף את התקלה לכל המשתמשים כבר עכשיו
+          </label>
+        ) : null}
 
         <div className="flex flex-wrap items-center gap-3">
           <button type="submit" className="btn btn-primary btn-lg" disabled={create.isPending}>
@@ -214,16 +254,121 @@ function AdminControls({ inquiry }: { inquiry: InquiryDetailDto }) {
             disabled={update.isPending}
             onClick={() => update.mutate({ bugVerified: !inquiry.bugVerified })}
           >
-            {inquiry.bugVerified ? 'ביטול האימות' : 'אימות התקלה'}
+            {inquiry.bugVerified ? 'ביטול אישור התקלה' : 'אישור שזו תקלה אמיתית'}
           </button>
-          <p className="text-sm text-ink-soft">אימות מזכה את המדווח בנקודות. ביטול האימות מוריד אותן.</p>
+          <p className="text-sm text-ink-soft">האישור מזכה את המדווח בנקודות. ביטול האישור מוריד אותן.</p>
         </div>
+      ) : null}
+      <CubeAssignment inquiry={inquiry} onAssign={(cubeId) => update.mutate({ cubeId })} disabled={update.isPending} />
+    </section>
+  );
+}
+
+/** שיוך הפנייה לקובייה מהקטלוג, ותיוג של אחד מבעליה. */
+function CubeAssignment({ inquiry, onAssign, disabled }: { inquiry: InquiryDetailDto; onAssign: (cubeId: number | null) => void; disabled: boolean }) {
+  const toast = useToast();
+  const query = useQuery({ queryKey: ADMIN_CUBES_KEY, queryFn: () => api.get<AdminCubeDto[]>('/api/admin/cubes') });
+  const tag = useMutation({
+    mutationFn: (userId: string) => api.post<void>(`/api/admin/inquiries/${inquiry.id}/tag`, { userId }),
+    onSuccess: () => toast.success('בעל הקובייה קיבל התראה'),
+    onError: (error) => toast.error(error.message),
+  });
+  const owners = query.data?.find((cube) => cube.id === inquiry.cubeId)?.owners ?? [];
+  if (!query.data || query.data.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-3">
+      <Field id="inquiry-cube-link" label="שיוך לקובייה" hint={inquiry.cubeId === null && inquiry.cubeName ? `הפותח כתב: ${inquiry.cubeName}` : undefined}>
+        <select id="inquiry-cube-link" className="field-input" value={inquiry.cubeId ?? ''} disabled={disabled} onChange={(event) => onAssign(event.target.value ? Number(event.target.value) : null)}>
+          <option value="">לא משויכת</option>
+          {query.data
+            .filter((cube) => cube.isActive || cube.id === inquiry.cubeId)
+            .map((cube) => (
+              <option key={cube.id} value={cube.id}>
+                {cube.name}
+              </option>
+            ))}
+        </select>
+      </Field>
+      {inquiry.type === 'bug' && owners.length > 0 ? (
+        <div className="flex flex-col gap-1.5">
+          <p className="font-display font-semibold">תיוג בעל קובייה</p>
+          <div className="flex flex-wrap gap-2">
+            {owners.map((owner) => (
+              <button key={owner.id} type="button" className="btn btn-secondary btn-sm" disabled={tag.isPending} aria-label={`תיוג ${owner.realName}`} onClick={() => tag.mutate(owner.id)}>
+                @{owner.realName}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** הפעולות של בעל קובייה על תקלה בקובייה שלו. */
+function OwnerControls({ inquiry }: { inquiry: InquiryDetailDto }) {
+  const update = useBugUpdate();
+  const status = inquiry.bugStatus ?? 'new';
+  const editable = (OWNER_BUG_STATUSES as readonly string[]).includes(status);
+  return (
+    <section className="stone-card flex flex-col gap-4 border-primary/40 p-5" aria-labelledby="owner-controls">
+      <div>
+        <p className="font-display text-sm font-semibold text-primary">בעל הקובייה</p>
+        <h2 id="owner-controls" className="text-lg font-bold">
+          טיפול בתקלה
+        </h2>
+      </div>
+      <ExposureButton id={inquiry.id} visibility={inquiry.visibility} />
+      <p className="text-sm text-ink-soft">
+        {inquiry.visibility === 'public' ? 'כרגע כל המשתמשים רואים את התקלה.' : 'כרגע רק הפותח, בעלי הקובייה ומנהלים רואים את התקלה.'}
+      </p>
+      {status !== 'closed' ? (
+        <Field id="owner-bug-status" label="סטטוס תקלה" hint="אחרי פתרון בוחרים ״ממתינה לאימות״, ואחרי בדיקה מאמתים שהתקלה נפתרה. גם מי שפתח אותה יכול לאמת.">
+          <select id="owner-bug-status" className="field-input" value={status} disabled={update.isPending} onChange={(event) => update.mutate({ id: inquiry.id, change: { bugStatus: event.target.value as (typeof OWNER_BUG_STATUSES)[number] } })}>
+            {editable ? null : (
+              <option value={status} disabled>
+                {BUG_STATUS_LABELS[status]}
+              </option>
+            )}
+            {OWNER_BUG_STATUSES.map((value) => (
+              <option key={value} value={value}>
+                {BUG_STATUS_LABELS[value]}
+              </option>
+            ))}
+          </select>
+        </Field>
       ) : null}
     </section>
   );
 }
 
+const VERIFIER_LABELS = { opener: 'מי שפתח אותה', cube_owner: 'בעל הקובייה', admin: 'צוות Flow' } as const;
+
+/** אימות שהתקלה נפתרה: פתוח למי שפתח אותה, לבעלי הקובייה ולמנהלים. */
+function ResolutionPanel({ inquiry }: { inquiry: InquiryDetailDto }) {
+  if (inquiry.resolutionVerifiedAt) {
+    return (
+      <Banner tone="success">
+        פתרון התקלה אומת על ידי {VERIFIER_LABELS[inquiry.resolutionVerifiedBy ?? 'admin']}, {formatDateTime(inquiry.resolutionVerifiedAt)}
+      </Banner>
+    );
+  }
+  if (inquiry.canVerifyResolution) {
+    return (
+      <Banner tone="info">
+        <div className="flex flex-col items-start gap-2">
+          <p>{inquiry.isMine ? 'התקלה שפתחת סומנה כפתורה. אפשר לאמת שהיא באמת נפתרה, ואם לא, לכתוב בדיון.' : 'התקלה ממתינה לאימות. אפשר לבדוק שהיא באמת נפתרה ולאמת.'}</p>
+          <VerifyButton id={inquiry.id} />
+        </div>
+      </Banner>
+    );
+  }
+  return inquiry.bugStatus === 'awaiting_verification' ? <Banner tone="info">התקלה ממתינה לאימות של מי שפתח אותה או של בעל הקובייה.</Banner> : null;
+}
+
 function describeBugChange(entry: AuditEntryDto): string {
+  if (entry.action === 'inquiry.resolution_verified') return 'פתרון התקלה אומת';
+  if (entry.action === 'inquiry.owner_tagged') return 'בעל קובייה תויג בתקלה';
   const details = entry.details;
   if (!details) return 'עדכון תקלה';
   const changes: string[] = [];
@@ -350,7 +495,13 @@ export function InquiryPage() {
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-ink-soft">
               {inquiry.author ? <UserChip user={inquiry.author} size={28} /> : <span>{inquiry.isMine ? 'פנייה שלי' : 'מדווח אנונימי'}</span>}
               <time dateTime={inquiry.createdAt}>נפתחה {formatRelative(inquiry.createdAt)}</time>
-              {inquiry.cubeName ? <span>קובייה: {inquiry.cubeName}</span> : null}
+              {inquiry.cubeId !== null ? (
+                <Link to={`/cubes/${inquiry.cubeId}`} className="font-semibold text-primary hover:underline">
+                  קובייה: {inquiry.cubeName}
+                </Link>
+              ) : inquiry.cubeName ? (
+                <span>קובייה: {inquiry.cubeName}</span>
+              ) : null}
             </div>
             <p className="max-w-[70ch] whitespace-pre-wrap break-words">{inquiry.body}</p>
             <footer className="flex flex-wrap items-start gap-3 border-t border-line pt-3">
@@ -378,6 +529,7 @@ export function InquiryPage() {
               )}
             </footer>
           </article>
+          {inquiry.type === 'bug' ? <ResolutionPanel inquiry={inquiry} /> : null}
           <Thread targetType="inquiry" targetId={inquiry.id} canComment={inquiry.canComment} />
         </div>
         <aside className="flex min-w-0 flex-col gap-6">
@@ -386,6 +538,8 @@ export function InquiryPage() {
               <AdminControls inquiry={inquiry} />
               {inquiry.type === 'bug' ? <BugHistory inquiry={inquiry} /> : null}
             </>
+          ) : inquiry.canManageBug ? (
+            <OwnerControls inquiry={inquiry} />
           ) : null}
         </aside>
       </div>

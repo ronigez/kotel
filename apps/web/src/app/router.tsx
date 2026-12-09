@@ -1,6 +1,9 @@
 import { Link, createBrowserRouter, useRouteError } from 'react-router';
 import { EmptyState, FullPage } from '../components/ui.tsx';
 import { AdminLayout } from '../features/admin/AdminLayout.tsx';
+import { CubesAdminPage } from '../features/admin/CubesAdminPage.tsx';
+import { CubePage, CubesPage } from '../features/cubes/CubePages.tsx';
+import { MyCubesPage } from '../features/cubes/MyCubesPage.tsx';
 import { BugsAdminPage } from '../features/admin/BugsAdminPage.tsx';
 import { QuestionsAdminPage } from '../features/admin/QuestionsAdminPage.tsx';
 import { AuditLogPage } from '../features/admin/AuditLogPage.tsx';
@@ -78,6 +81,9 @@ export const router = createBrowserRouter([
               { path: '/requests/:id', element: <RequestPage /> },
               { path: '/requests/:id/edit', element: <EditRequestPage /> },
               { path: '/inquiries', element: <InquiriesPage /> },
+              { path: '/cubes', element: <CubesPage /> },
+              { path: '/cubes/:id', element: <CubePage /> },
+              { path: '/my-cubes', element: <MyCubesPage /> },
               { path: '/bugs', element: <BugsPage /> },
               { path: '/inquiries/new', element: <NewInquiryPage /> },
               { path: '/inquiries/:id', element: <InquiryPage /> },
@@ -93,6 +99,7 @@ export const router = createBrowserRouter([
                       { path: '/admin/reports', element: <ReportsPage /> },
                       { path: '/admin/questions', element: <QuestionsAdminPage /> },
                       { path: '/admin/bugs', element: <BugsAdminPage /> },
+                      { path: '/admin/cubes', element: <CubesAdminPage /> },
                       { path: '/admin/users', element: <UsersPage /> },
                       { path: '/admin/updates', element: <UpdatesAdminPage /> },
                       { path: '/admin/gamification', element: <GamificationAdminPage /> },

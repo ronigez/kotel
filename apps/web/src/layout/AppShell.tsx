@@ -1,13 +1,15 @@
 import { Link, NavLink, Outlet } from 'react-router';
 import { useMe } from '../features/auth/session.tsx';
+import { SwitchUser } from '../features/auth/SwitchUser.tsx';
 import { NotificationBell } from '../features/community/community.tsx';
 import { Avatar } from '../features/profile/Avatar.tsx';
 
 const NAV_LINKS = [
   { to: '/requests', label: 'בקשות לקוביות' },
+  { to: '/cubes', label: 'קוביות' },
   { to: '/inquiries', label: 'פניות' },
   { to: '/bugs', label: 'תקלות' },
-  { to: '/updates', label: 'מה חדש' },
+  { to: '/updates', label: 'מה חדש?' },
 ];
 
 const FLOW_ACADEMY_URL = import.meta.env.VITE_FLOW_ACADEMY_URL?.trim();
@@ -80,6 +82,11 @@ export function AppShell() {
                 </svg>
               </a>
             ) : null}
+            {me.ownsCubes ? (
+              <NavLink to="/my-cubes" className={navLinkClass}>
+                הקוביות שלי
+              </NavLink>
+            ) : null}
             {me.role === 'admin' ? (
               <NavLink to="/admin" className={navLinkClass}>
                 ניהול
@@ -88,6 +95,7 @@ export function AppShell() {
           </nav>
 
           <div className="ms-auto flex items-center gap-2">
+            <SwitchUser />
             <NotificationBell />
             <Link
               to="/profile"
